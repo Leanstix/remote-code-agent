@@ -1,0 +1,46 @@
+import { app, desktopCapturer, systemPreferences } from 'electron';
+import { setTimeout } from 'node:timers/promises';
+
+const emit = (message: object) => process.stdout.write(`REMOTE_CODE:${JSON.stringify(message)}\n`);
+const [mode, windowId] = process.argv.slice(2);
+let stopped = false;
+process.on('SIGTERM', () => { stopped = true; app.quit(); });
+
+async function run() {
+  try {
+    if (process.platform === 'linux' && (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland')) {
+      throw new Error('This window adapter requires X11 on Linux. Wayland portal support is pending.');
+    }
+    await app.whenReady();
+    app.dock?.hide();
+    if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
+      throw new Error('Allow Screen Recording for the desktop helper in macOS System Settings, then restart sharing.');
+    }
+    const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
+    if (mode === 'list') {
+      emit({ type: 'windows', windows: sources.map(source => ({ id: source.id, name: source.name })) });
+      app.quit();
+    } else {
+      if (mode !== 'capture' || !sources.some(source => source.id === windowId)) {
+        throw new Error('Choose an existing window ID from remote-code windows');
+      }
+      let frameId = 0;
+      while (!stopped) {
+        const available = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1440, height: 1000 } });
+        const selected = available.find(source => source.id === windowId);
+        if (!selected) throw new Error('The selected application window closed. Select a window again to share it.');
+        if (selected.thumbnail.isEmpty()) throw new Error('The selected window is unavailable. Restore the window and check screen-capture permissions.');
+        const { width, height } = selected.thumbnail.getSize();
+        const jpeg = selected.thumbnail.toJPEG(70).toString('base64');
+        if (jpeg.length > 1_000_000) throw new Error('Window frame exceeds the supported image size');
+        emit({ type: 'frame', frameId: ++frameId, width, height, jpeg });
+        await setTimeout(750);
+      }
+    }
+  } catch (error) {
+    emit({ type: 'error', error: (error as Error).message });
+    app.exit(1);
+  }
+}
+
+void run();
