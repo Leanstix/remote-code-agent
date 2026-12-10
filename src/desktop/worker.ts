@@ -8,6 +8,12 @@ export type WindowFrame = { type: 'frame'; frameId: number; width: number; heigh
 type DesktopMessage = WindowFrame | { type: 'windows'; windows: WindowInfo[] } | { type: 'error'; error: string };
 
 export function desktopWorker(mode: 'list' | 'capture', windowId?: string) {
+  if (process.platform === 'linux') {
+    if (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') {
+      throw new Error('This window adapter requires X11 on Linux. Wayland portal support is pending.');
+    }
+    if (!process.env.DISPLAY) throw new Error('Run window sharing from the workstation graphical session with DISPLAY configured.');
+  }
   const require = createRequire(import.meta.url);
   let executable: string;
   try { executable = require('electron'); }
