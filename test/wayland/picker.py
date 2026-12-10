@@ -3,22 +3,6 @@ import time
 import os
 import subprocess
 import pyatspi
-from gi.repository import Gio, GLib
-connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-keyboard = None
-
-def press_key(value):
-    global keyboard
-    service = "org.gnome.Mutter.RemoteDesktop"
-    interface = service + ".Session"
-    if keyboard is None:
-        keyboard = connection.call_sync(service, "/org/gnome/Mutter/RemoteDesktop", service, "CreateSession",
-            GLib.Variant("()", ()), None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
-        connection.call_sync(service, keyboard, interface, "Start", GLib.Variant("()", ()), None, Gio.DBusCallFlags.NONE, 5000, None)
-    time.sleep(.15)
-    for down in (True, False):
-        connection.call_sync(service, keyboard, interface, "NotifyKeyboardKeysym", GLib.Variant("(ub)", (value, down)),
-            None, Gio.DBusCallFlags.NONE, 5000, None)
 selected = False
 selected_at = 0
 
