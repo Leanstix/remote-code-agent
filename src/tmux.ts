@@ -1,5 +1,7 @@
 import { execFile as execute } from 'node:child_process';
 import { promisify } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { shortcut, textInput } from './desktop/input.js';
 
 const execFile = promisify(execute);
 async function tmux(args: string[]) {
@@ -42,17 +44,26 @@ export async function capturePane(pane: Pane) {
 }
 
 export async function sendInput(pane: Pane, text: string, enter: boolean) {
-  if (!text || text.length > 8000 || /[\x00-\x1f\x7f]/.test(text)) {
-    throw new Error('Send one line of plain text at a time');
-  }
+  const value = textInput({ type: 'input', text });
   await samePane(pane);
-  await tmux(['send-keys', '-t', pane.id, '-l', '--', text]);
-  if (enter) await tmux(['send-keys', '-t', pane.id, 'Enter']);
+  const buffer = 'remote-code-' + randomUUID();
+  try {
+    await tmux(['set-buffer', '-b', buffer, '--', value]);
+    await samePane(pane);
+    await tmux(['paste-buffer', '-r', '-p', '-d', '-b', buffer, '-t', pane.id]);
+  } finally {
+    await tmux(['delete-buffer', '-b', buffer]).catch(() => {});
+  }
+  if (enter) { await samePane(pane); await tmux(['send-keys', '-t', pane.id, 'Enter']); }
 }
 
-export async function sendKey(pane: Pane, key: string) {
-  const keys = ['Enter', 'Escape', 'Up', 'Down', 'Left', 'Right', 'Tab', 'Space', 'C-c'];
-  if (!keys.includes(key)) throw new Error('Unsupported terminal key');
+export async function sendKey(pane: Pane, key: string, modifiers: string[] = []) {
+  const value = shortcut({ type: 'key', key, modifiers: modifiers as ('Control' | 'Alt' | 'Shift' | 'Meta' | 'Primary')[] }, 'linux');
+  if (value.modifiers.includes('Meta')) throw new Error('The terminal does not support the desktop Meta key. Use Alt or Control.');
+  const names: Record<string, string> = { PageUp: 'PPage', PageDown: 'NPage', Backspace: 'BSpace', Delete: 'DC', Insert: 'IC' };
+  const prefixes: Record<string, string> = { Control: 'C', Alt: 'M', Shift: 'S' };
+  const name = names[value.key] ?? (/^[A-Z]$/.test(value.key) ? value.key.toLowerCase() : value.key);
+  const encoded = [...value.modifiers.map(modifier => prefixes[modifier]), name].join('-');
   await samePane(pane);
-  await tmux(['send-keys', '-t', pane.id, key]);
+  await tmux(['send-keys', '-t', pane.id, encoded]);
 }

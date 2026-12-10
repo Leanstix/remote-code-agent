@@ -17,7 +17,7 @@ export async function share(paneId: string, interactive: boolean) {
       return { type: 'screen', sourceId, text };
     },
     async input(message) {
-      if (message.type === 'key') await sendKey(pane, message.key!);
+      if (message.type === 'key') await sendKey(pane, message.key!, message.modifiers);
       else if (message.type === 'input') await sendInput(pane, message.text!, message.enter!);
       else throw new Error('This source accepts terminal input');
     },
