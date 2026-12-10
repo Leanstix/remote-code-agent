@@ -23,11 +23,12 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
    console.log('KDE 5.27 monitor fallback rejected before capture or input');
    return;
   }
-  let frame;
+  let frame, captured;
   for(let i=0;i<180;i++){
    frame=worker.read().frame;
    if(frame){
-    const pixels=jpeg.decode(Buffer.from(frame.jpeg,'base64')).data;
+    captured=jpeg.decode(Buffer.from(frame.jpeg,'base64'));
+    const pixels=captured.data;
     let low=255,high=0;
     for(let p=0;p<pixels.length;p+=4){low=Math.min(low,pixels[p]);high=Math.max(high,pixels[p]);}
     if(high-low>100) break;
@@ -39,10 +40,19 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
   console.log('Wayland captured frame',frame.width,frame.height);
   await writeFile('test-results/wayland-captured.jpg',Buffer.from(frame.jpeg,'base64'));
   if(process.env.REMOTE_CODE_TEST_DESKTOP !== 'kde') {
+   assert.equal(await page.evaluate(()=>devicePixelRatio),1,'The isolated Wayland test display must use 1x scaling');
+   let count=0,sumX=0,sumY=0;
+   for(let p=0;p<captured.data.length;p+=4){
+    if(captured.data[p]>180 && captured.data[p+1]<100 && captured.data[p+2]>180){
+     sumX+=(p/4)%captured.width;sumY+=Math.floor(p/4/captured.width);count++;
+    }
+   }
+   assert.ok(count>40,'The selected window calibration marker must be visible in the image');
+   const marker=await page.locator('#calibration').boundingBox();
+   const origin={x:sumX/count-marker.x-marker.width/2,y:sumY/count-marker.y-marker.height/2};
    const point=async selector => {
     const box=await page.locator(selector).boundingBox();
-    const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
-    return {x:(box.x+box.width/2)/viewport.width,y:(box.y+box.height/2)/viewport.height};
+    return {x:(origin.x+box.x+box.width/2)/frame.width,y:(origin.y+box.y+box.height/2)/frame.height};
    };
    await worker.input({type:'pointer',...await point('#answer'),button:'left'});
    await page.getByRole('button',{name:'Answered',exact:true}).waitFor();
