@@ -25,7 +25,8 @@
   "files": [
     "dist",
     "README.md",
-    "scripts/install-desktop.cjs"
+    "scripts/install-desktop.cjs",
+    "scripts/wayland/*.py"
   ],
   "dependencies": {
     "electron": "^45.7.0",
