@@ -1,6 +1,7 @@
 import os
 import uuid
 from gi.repository import Gio, GLib
+from clipboard import PortalClipboard
 
 SERVICE = 'org.freedesktop.portal.Desktop'
 PATH = '/org/freedesktop/portal/desktop'
@@ -17,6 +18,7 @@ class PortalSession:
         self.stream = None
         self.closed = False
         self.logical_size = (0, 0)
+        self.clipboard = None
 
     def call(self, interface, method, signature, args, path=PATH):
         return self.connection.call_sync(SERVICE, path, interface, method,
@@ -73,7 +75,12 @@ class PortalSession:
             'multiple': GLib.Variant('b', False),
             'cursor_mode': GLib.Variant('u', 2),
         })
+        if self.interactive:
+            self.clipboard = PortalClipboard(self)
+            self.clipboard.request()
         started = self.request(interface, 'Start', '(osa{sv})', (self.path, ''), {})
+        if self.clipboard:
+            self.clipboard.started(started)
         streams = started.get('streams', [])
         if len(streams) != 1 or streams[0][1].get('source_type', 2) != 2:
             raise RuntimeError('The portal must provide exactly one application window. This backend may not support interactive window sharing. Try view-only sharing or an X11 session.')
@@ -97,6 +104,8 @@ class PortalSession:
         if self.closed:
             return
         self.closed = True
+        if self.clipboard:
+            self.clipboard.close()
         if self.path:
             try:
                 self.call('org.freedesktop.portal.Session', 'Close', '()', (), self.path)

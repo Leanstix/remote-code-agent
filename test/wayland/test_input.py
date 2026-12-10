@@ -19,10 +19,11 @@ class InputTests(unittest.TestCase):
         self.input = module.PortalInput(self.session)
 
     def test_multiline_and_unicode(self):
+        clipboard = self.session.clipboard = unittest.mock.Mock()
         self.input.handle({'type':'input', 'text':'A\r\n😀', 'enter':False})
-        keys = [call[2] for call in self.session.calls]
-        self.assertEqual(keys, [(65,1),(65,0),(0xffe1,1),(0xff0d,1),(0xff0d,0),(0xffe1,0),
-                                (0x0101f600,1),(0x0101f600,0)])
+        clipboard.paste.assert_called_once()
+        self.assertEqual(clipboard.paste.call_args.args[0], 'A\n😀')
+        self.assertFalse(self.session.calls)
 
     def test_reject_control_characters(self):
         for text in ['\x00', '\x1b', '\x7f']:

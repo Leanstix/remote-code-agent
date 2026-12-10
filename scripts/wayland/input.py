@@ -53,15 +53,10 @@ class PortalInput:
             text = message['text'].replace('\r\n', '\n').replace('\r', '\n')
             if not text or len(text) > 8000 or any((ord(char) < 32 and char not in '\n\t') or ord(char) == 127 for char in text):
                 raise ValueError('Unsupported input text')
-            for char in text:
-                if char == '\t':
-                    self.shortcut('Tab', [])
-                elif char == '\n':
-                    self.shortcut('Enter', ['Shift'])
-                else:
-                    value = ord(char) if ord(char) < 256 else 0x01000000 | ord(char)
-                    self.key(value, True)
-                    self.key(value, False)
+            clipboard = getattr(self.session, 'clipboard', None)
+            if clipboard is None:
+                raise RuntimeError('The desktop clipboard portal is unavailable for literal text input')
+            clipboard.paste(text, self.shortcut)
             if message.get('enter'):
                 self.shortcut('Enter', [])
         elif kind == 'key':
