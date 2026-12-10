@@ -20,7 +20,7 @@ jobs:
       - name: Install native Wayland runtime
         run: |
           sudo apt-get update
-          sudo apt-get install -y kwin-wayland xwayland xdg-desktop-portal xdg-desktop-portal-kde pipewire wireplumber python3-gi python3-pyatspi at-spi2-core gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good qtwayland5 dbus-x11
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends kwin-wayland xwayland xdg-desktop-portal xdg-desktop-portal-kde pipewire wireplumber python3-gi python3-pyatspi at-spi2-core gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good qtwayland5 dbus-x11
       - name: Check portal and capture dependencies
         run: |
           /usr/bin/python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; Gst.init(None); assert Gst.ElementFactory.find('pipewiresrc'); assert Gst.ElementFactory.find('jpegenc'); print(Gst.version_string())"
