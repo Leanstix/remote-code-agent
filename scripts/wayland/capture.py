@@ -15,7 +15,7 @@ class Capture:
         self.pipeline = Gst.parse_launch(
             f'pipewiresrc name=capture fd={session.fd} path={session.stream} do-timestamp=true ! '
             'queue leaky=downstream max-size-buffers=1 ! videoconvert ! videoscale ! '
-            'video/x-raw,width=(int)[1,1440],height=(int)[1,1000],pixel-aspect-ratio=(fraction)1/1 ! '
+            'video/x-raw,format=I420,width=(int)[1,1440],height=(int)[1,1000],pixel-aspect-ratio=(fraction)1/1 ! '
             'jpegenc quality=70 ! appsink name=frames drop=true max-buffers=1 sync=false')
         self.sink = self.pipeline.get_by_name('frames')
         self.source = self.pipeline.get_by_name('capture')
