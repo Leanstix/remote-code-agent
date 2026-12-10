@@ -18,12 +18,14 @@ async function run() {
     }
     const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
     if (mode === 'list') {
-      emit({ type: 'windows', windows: sources.map(source => ({ id: source.id, name: source.name })) });
+      emit({ type: 'windows', windows: sources.map(source => ({ id: source.id, name: source.name.trim() || `Application window ${source.id}` })) });
       app.quit();
     } else {
       if (mode !== 'capture' || !sources.some(source => source.id === windowId)) {
         throw new Error('Choose an existing window ID from remote-code windows');
       }
+      process.stdin.on('end', () => { stopped = true; app.quit(); });
+      process.stdin.resume();
       let frameId = 0;
       while (!stopped) {
         const available = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1440, height: 1000 } });

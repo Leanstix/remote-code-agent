@@ -11,6 +11,7 @@ const { positionals, values } = parseArgs({ allowPositionals: true, options: {
   window: { type: 'string' },
 } });
 try {
+  if (values.pane && values.window) throw new Error('Choose one application window or one terminal pane');
   if (positionals[0] === 'pair' && values.server) await pair(values.server);
   else if (positionals[0] === 'panes') console.table(await listPanes());
   else if (positionals[0] === 'windows') console.table(await listWindows());

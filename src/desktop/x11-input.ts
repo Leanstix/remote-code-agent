@@ -9,7 +9,8 @@ const keys: Record<string, string> = {
   Tab: 'Tab', Space: 'space', 'C-c': 'ctrl+c',
 };
 async function command(program: string, args: string[]) {
-  try { return (await execute(program, args, { timeout: 5000, maxBuffer: 32_768 })).stdout.trim(); }
+  try { return (await execute(program, args, { timeout: 5000, maxBuffer: 32_768,
+    env: { ...process.env, LC_ALL: 'C' } })).stdout.trim(); }
   catch { throw new Error(`Window input failed. Check that ${program} is installed and the selected X11 window is available.`); }
 }
 

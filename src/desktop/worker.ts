@@ -18,6 +18,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string) {
     stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true,
   });
   const lines = createInterface({ input: child.stdout });
+  child.stdin.on('error', () => {});
   let diagnostics = '';
   let failure: Error | undefined;
   let latest: WindowFrame | undefined;
