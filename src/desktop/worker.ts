@@ -22,16 +22,17 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
     if (isWayland()) throw new Error('Use portal:window to choose a Wayland application in the system picker');
     if (!process.env.DISPLAY) throw new Error('Run window sharing from the workstation graphical session with DISPLAY configured.');
   }
+  const nativeWindows = process.platform === 'win32' && mode === 'capture';
   const require = createRequire(import.meta.url);
   let executable: string;
-  try { executable = portal ? process.env.REMOTE_CODE_PYTHON ?? '/usr/bin/python3' : require('electron'); }
+  try { executable = portal ? process.env.REMOTE_CODE_PYTHON ?? '/usr/bin/python3' : nativeWindows ? process.execPath : require('electron'); }
   catch { throw new Error('Install the desktop runtime with npm exec install-electron'); }
   const env: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
   const profile = portal ? undefined : mkdtempSync(join(tmpdir(), 'remote-code-desktop-'));
   const args = portal
     ? ['-u', fileURLToPath(new URL('../../scripts/wayland/main.py', import.meta.url)), ...(options.interactive ? ['--interactive'] : [])]
-    : [fileURLToPath(new URL('../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? '', String(process.pid), profile!];
+    : [fileURLToPath(new URL(nativeWindows ? '../../dist/desktop/windows-worker.js' : '../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? '', String(process.pid), profile!];
   const child = spawn(executable, args, {
     stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true,
   });

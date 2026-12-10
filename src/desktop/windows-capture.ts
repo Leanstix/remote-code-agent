@@ -1,5 +1,5 @@
 import koffi from 'koffi';
-import { nativeImage } from 'electron';
+import jpeg from 'jpeg-js';
 import { windowsApi } from './windows-api.js';
 
 export function windowsCapture(sourceId: string) {
@@ -51,17 +51,29 @@ export function windowsCapture(sourceId: string) {
       const pixels = Buffer.alloc(width * height * 4);
       if (bits(dc, bitmap, 0, height, pixels, info, 0) !== height) throw new Error('Windows could not read the application image');
       for (let index = 3; index < pixels.length; index += 4) pixels[index] = 255;
-      let image = nativeImage.createFromBitmap(pixels, { width, height });
       const visible = { ...rectangle };
+      let left = 0, top = 0, cropWidth = width, cropHeight = height;
       if (api.extendedRect(handle, 9, visible, 16) === 0) {
-        const x = Math.max(0, visible.left - rectangle.left);
-        const y = Math.max(0, visible.top - rectangle.top);
-        image = image.crop({ x, y, width: Math.min(width - x, visible.right - visible.left),
-          height: Math.min(height - y, visible.bottom - visible.top) });
+        left = Math.max(0, visible.left - rectangle.left);
+        top = Math.max(0, visible.top - rectangle.top);
+        cropWidth = Math.min(width - left, visible.right - visible.left);
+        cropHeight = Math.min(height - top, visible.bottom - visible.top);
       }
-      const size = image.getSize();
-      const scale = Math.min(1, 1440 / size.width, 1000 / size.height);
-      return scale < 1 ? image.resize({ width: Math.round(size.width * scale), height: Math.round(size.height * scale) }) : image;
+      const scale = Math.min(1, 1440 / cropWidth, 1000 / cropHeight);
+      const outputWidth = Math.max(1, Math.round(cropWidth * scale));
+      const outputHeight = Math.max(1, Math.round(cropHeight * scale));
+      const rgba = Buffer.alloc(outputWidth * outputHeight * 4);
+      for (let y = 0; y < outputHeight; y++) {
+        for (let x = 0; x < outputWidth; x++) {
+          const from = ((top + Math.min(cropHeight - 1, Math.floor(y / scale))) * width
+            + left + Math.min(cropWidth - 1, Math.floor(x / scale))) * 4;
+          const to = (y * outputWidth + x) * 4;
+          rgba[to] = pixels[from + 2]; rgba[to + 1] = pixels[from + 1];
+          rgba[to + 2] = pixels[from]; rgba[to + 3] = 255;
+        }
+      }
+      return { width: outputWidth, height: outputHeight,
+        jpeg: jpeg.encode({ data: rgba, width: outputWidth, height: outputHeight }, 70).data.toString('base64') };
     } finally {
       select(memory, previous); deleteObject(bitmap); deleteDC(memory); releaseDC(handle, dc);
     }

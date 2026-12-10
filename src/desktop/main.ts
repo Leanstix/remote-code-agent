@@ -31,12 +31,9 @@ async function run() {
       }, 750);
       parentCheck.unref();
       let frameId = 0;
-      const captureWindows = process.platform === 'win32'
-        ? (await import('./windows-capture.js')).windowsCapture(windowId) : undefined;
       while (!stopped) {
         let image;
-        if (captureWindows) image = await captureWindows();
-        else {
+        {
           const available = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1440, height: 1000 } });
           const selected = available.find(source => source.id === windowId);
           if (!selected) throw new Error('The selected application window closed. Select a window again to share it.');
