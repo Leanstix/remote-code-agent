@@ -1,6 +1,22 @@
 """Approve only the fixture window in the isolated CI desktop's native picker."""
 import time
 import pyatspi
+from gi.repository import Gio, GLib
+connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+keyboard = None
+
+def activate_focused():
+    global keyboard
+    service = "org.gnome.Mutter.RemoteDesktop"
+    interface = service + ".Session"
+    if keyboard is None:
+        keyboard = connection.call_sync(service, "/org/gnome/Mutter/RemoteDesktop", service, "CreateSession",
+            GLib.Variant("()", ()), None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+        connection.call_sync(service, keyboard, interface, "Start", GLib.Variant("()", ()), None, Gio.DBusCallFlags.NONE, 5000, None)
+    time.sleep(.15)
+    for down in (True, False):
+        connection.call_sync(service, keyboard, interface, "NotifyKeyboardKeysym", GLib.Variant("(ub)", (0xff0d, down)),
+            None, Gio.DBusCallFlags.NONE, 5000, None)
 selected = False
 selected_at = 0
 
@@ -21,6 +37,12 @@ def visit(item, depth=0, portal=False):
                 selected = bool(action.doAction(0))
                 selected_at = time.monotonic()
                 print('Selected test application window', selected, flush=True)
+            elif 'gnome' in (item.getApplication().name or '').lower():
+                selected = item.queryComponent().grabFocus()
+                if selected:
+                    activate_focused()
+                    selected_at = time.monotonic()
+                    print('Activated fixture picker row with the isolated compositor test keyboard', flush=True)
         if portal and selected and time.monotonic() - selected_at > .5 and role in ('push button', 'button') and name.lower() in ('share', 'allow', 'start sharing'):
             states = item.getState()
             if states.contains(pyatspi.STATE_SENSITIVE) and states.contains(pyatspi.STATE_ENABLED):
