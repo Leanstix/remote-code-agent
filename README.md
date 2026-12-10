@@ -4,7 +4,7 @@ Remote Code is a developer tool for monitoring and interacting with explicitly s
 
 ## Planned scope
 
-An npm-distributed TypeScript CLI is the starting proposal. Native components may be needed for window discovery, capture, permissions, and input. Users choose what to share, including existing application windows. Visual sharing is distinct from text terminal I/O, which requires a supported attachment or multiplexer, or an agent-managed terminal. Windows, macOS and Linux are targets, not verified support; input targeting and Wayland permissions need validation.
+The TypeScript CLI is packaged for npm and uses Electron for native window discovery and image capture. Users choose an existing application window or supported terminal. The terminal adapter attaches through tmux. Windows, macOS, and Linux are project targets. The platform matrix records implementation and runtime verification.
 
 ## Status
 
