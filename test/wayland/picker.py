@@ -30,6 +30,10 @@ def visit(item, depth=0, portal=False):
         portal = portal or ('portal' in name.lower()) or name == 'gnome-shell'
         if name or role in ('frame', 'dialog', 'push button', 'toggle button', 'radio button', 'list item'):
             print(' ' * depth, role, repr(name), flush=True)
+        if portal and role == 'check box' and name == 'Allow Remote Interaction' and not item.getState().contains(pyatspi.STATE_CHECKED):
+            action = item.queryAction()
+            if action.nActions:
+                print('Enabled test input permission', action.doAction(0), flush=True)
         if portal and not selected and name == 'Remote Code native controls' and role in ('list item', 'table cell', 'check box', 'radio button'):
             action = item.queryAction()
             names = [action.getName(index) for index in range(action.nActions)]
