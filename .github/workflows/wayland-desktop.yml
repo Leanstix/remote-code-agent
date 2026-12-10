@@ -1,0 +1,23 @@
+name: Wayland desktop
+on:
+  push:
+    branches: [feat/native-desktop-controls]
+    paths: ['scripts/wayland/**', 'test/wayland/**', 'src/desktop/worker.ts', 'src/windows.ts', '.github/workflows/wayland-desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wayland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native Wayland runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y kwin-wayland xwayland xdg-desktop-portal xdg-desktop-portal-kde pipewire wireplumber python3-gi python3-pyatspi at-spi2-core gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good qtwayland5 dbus-x11
+      - name: Check portal and capture dependencies
+        run: |
+          /usr/bin/python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; Gst.init(None); assert Gst.ElementFactory.find('pipewiresrc'); assert Gst.ElementFactory.find('jpegenc'); print(Gst.version_string())"
+          QT_QPA_PLATFORM=offscreen kwin_wayland --help
+          PYTHONPYCACHEPREFIX=/tmp/remote-code-pycache /usr/bin/python3 -m py_compile scripts/wayland/*.py

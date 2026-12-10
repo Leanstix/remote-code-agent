@@ -2,6 +2,7 @@ name: Native desktop
 on:
   push:
     branches: [feat/native-desktop-controls]
+    paths: ['src/**', 'test/**', 'package*.json', '.github/workflows/native-desktop.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,13 +11,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       REMOTE_CODE_NATIVE_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool x11-utils tmux
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -24,7 +27,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: node --test test/native-desktop.test.mjs
+      - if: runner.os != 'Linux'
+        run: node --test test/native-desktop.test.mjs
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a sh -c 'openbox >/tmp/openbox.log 2>&1 & sleep 1; ELECTRON_DISABLE_SANDBOX=1 node --test test/native-desktop.test.mjs'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
