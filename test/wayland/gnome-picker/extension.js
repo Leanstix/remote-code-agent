@@ -1,6 +1,8 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
+import Shell from 'gi://Shell';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 const xml = '<node><interface name="org.remote_code.TestPicker"><method name="Click"><arg type="d" direction="in"/><arg type="d" direction="in"/></method></interface></node>';
 export default class PickerTest extends Extension {
@@ -15,10 +17,22 @@ export default class PickerTest extends Extension {
     if (!window) throw new Error('The isolated portal picker is unavailable');
     const bounds = window.get_frame_rect();
     if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) throw new Error('Point leaves the picker');
-    window.activate(global.get_current_time());
+    Main.overview.hide();
+    Main.activateWindow(window);
+    console.log('Native picker click', JSON.stringify({x, y, bounds}));
     this.pointer.notify_absolute_motion(GLib.get_monotonic_time(), bounds.x + x, bounds.y + y);
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
       this.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+      return GLib.SOURCE_REMOVE;
+    });
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+      const path = GLib.build_filenamev([GLib.get_current_dir(), 'test-results', 'picker-native.png']);
+      const stream = Gio.File.new_for_path(path).replace(null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
+      const shot = new Shell.Screenshot();
+      shot.screenshot_area(bounds.x, bounds.y, bounds.width, bounds.height, stream, (object, result) => {
+        try { object.screenshot_area_finish(result); } catch(error) { console.error(error); }
+        stream.close(null);
+      });
       return GLib.SOURCE_REMOVE;
     });
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {

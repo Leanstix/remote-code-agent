@@ -21,6 +21,7 @@ if [[ "${REMOTE_CODE_TEST_DESKTOP:-kde}" == gnome ]]; then
   extension_dir="$XDG_DATA_HOME/gnome-shell/extensions/remote-code-picker-test@local"
   mkdir -p "$extension_dir"
   cp test/wayland/gnome-picker/* "$extension_dir/"
+  gsettings set org.gnome.desktop.interface enable-animations false
   gsettings set org.gnome.shell disable-user-extensions false
   gsettings set org.gnome.shell enabled-extensions "['remote-code-picker-test@local']"
   gnome-shell --wayland --headless --virtual-monitor 1280x1000 --wayland-display "$WAYLAND_DISPLAY" >test-results/compositor.log 2>&1 & pids+=($!)
