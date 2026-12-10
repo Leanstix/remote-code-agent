@@ -62,6 +62,10 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
    await worker.input({type:'key',key:'A',modifiers:['Primary']});
    await worker.input({type:'input',text:'Replaced by shortcut',enter:false});
    await page.waitForFunction(()=>document.querySelector('#text').value === 'Replaced by shortcut');
+   await worker.input({type:'key',key:'A',modifiers:['Primary']});
+   const submitted='Submitted first line\nSubmitted second line café 😀';
+   await worker.input({type:'input',text:submitted,enter:true});
+   await page.waitForFunction(value=>document.querySelector('#submitted').textContent === value, submitted);
    await worker.input({type:'scroll',...await point('#scroll'),deltaY:3,deltaX:0});
    await page.waitForFunction(()=>document.querySelector('#scroll').scrollTop > 0);
    await worker.input({type:'drag',points:[await point('#drag'),await point('#drop')],durationMs:600});
@@ -71,7 +75,7 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
  } finally {
   const page=app.windows()[0];
   if(page){
-   console.log('Wayland native application state',JSON.stringify(await page.evaluate(()=>({events:window.nativeEvents,text:document.querySelector('#text')?.value}))));
+   console.log('Wayland native application state',JSON.stringify(await page.evaluate(()=>({events:window.nativeEvents,text:document.querySelector('#text')?.value,submitted:document.querySelector('#submitted')?.textContent}))));
    await page.screenshot({path:'test-results/wayland-final.png'}).catch(()=>{});
   }
   worker?.close();await app.close();
