@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capturePane, selectPane, sendInput } from '../src/tmux.js';
+import { capturePane, selectPane, sendInput, sendKey } from '../src/tmux.js';
 
 let available = true;
 try { execFileSync('tmux', ['-V']); } catch { available = false; }
@@ -18,6 +18,8 @@ test('sharing stops when a tmux server replaces a selected pane', { skip: !avail
     tmux('new-session', '-d', '-s', 'before');
     const pane = await selectPane(tmux('list-panes', '-F', '#{pane_id}').trim());
     await capturePane(pane);
+    await assert.rejects(sendKey(pane, 'run-shell'), /Unsupported/);
+    await sendKey(pane, 'Down');
     await assert.rejects(sendInput(pane, 'two\ncommands', true), /plain text/);
     tmux('kill-server');
     tmux('new-session', '-d', '-s', 'after');

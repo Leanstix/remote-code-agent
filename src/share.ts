@@ -1,7 +1,7 @@
 import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, serverUrl } from './config.js';
-import { capturePane, selectPane, sendInput } from './tmux.js';
+import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
 
 export async function share(paneId: string, interactive: boolean) {
   const config = await loadConfig();
@@ -47,14 +47,15 @@ export async function share(paneId: string, interactive: boolean) {
                 stop.abort();
               } finally { reading = false; }
             }, 1000);
-          } else if (message.type === 'input') {
+          } else if (message.type === 'input' || message.type === 'key') {
             if (!interactive || message.sourceId !== sourceId || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
               return;
             }
             writing = true;
             try {
-              await sendInput(pane, message.text, message.enter);
+              if (message.type === 'key') await sendKey(pane, message.key);
+              else await sendInput(pane, message.text, message.enter);
               send({ type: 'result', requestId: message.requestId, ok: true });
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: (error as Error).message });

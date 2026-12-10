@@ -49,3 +49,10 @@ export async function sendInput(pane: Pane, text: string, enter: boolean) {
   await tmux(['send-keys', '-t', pane.id, '-l', '--', text]);
   if (enter) await tmux(['send-keys', '-t', pane.id, 'Enter']);
 }
+
+export async function sendKey(pane: Pane, key: string) {
+  const keys = ['Enter', 'Escape', 'Up', 'Down', 'Left', 'Right', 'Tab', 'Space', 'C-c'];
+  if (!keys.includes(key)) throw new Error('Unsupported terminal key');
+  await samePane(pane);
+  await tmux(['send-keys', '-t', pane.id, key]);
+}
