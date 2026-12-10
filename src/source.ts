@@ -7,7 +7,7 @@ export type SourceInfo = {
 
 export type SourceMessage = { type: string; sourceId: string; [key: string]: unknown };
 export type SourceInput = {
-  type: 'input' | 'key' | 'pointer';
+  type: 'input' | 'key' | 'pointer' | 'scroll' | 'drag';
   text?: string;
   enter?: boolean;
   key?: string;
@@ -15,6 +15,11 @@ export type SourceInput = {
   y?: number;
   frameId?: number;
   button?: 'left' | 'right';
+  modifiers?: ('Control' | 'Alt' | 'Shift' | 'Meta' | 'Primary')[];
+  deltaX?: number;
+  deltaY?: number;
+  points?: { x: number; y: number }[];
+  durationMs?: number;
 };
 
 export type SharedSource = {
