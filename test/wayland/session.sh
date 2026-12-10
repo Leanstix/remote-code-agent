@@ -23,9 +23,17 @@ else
   kwin_wayland --virtual --socket "$WAYLAND_DISPLAY" --width 1280 --height 1000 --no-lockscreen >test-results/compositor.log 2>&1 & pids+=($!)
 fi
 for attempt in {1..100}; do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep .1; done
+if [[ "$XDG_CURRENT_DESKTOP" == GNOME ]]; then
+  export DISPLAY=:0 GDK_BACKEND=x11
+  for attempt in {1..100}; do
+    auth_files=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)
+    if [[ -f "${auth_files[0]}" ]]; then export XAUTHORITY="${auth_files[0]}"; break; fi
+    sleep .1
+  done
+fi
 pipewire >test-results/pipewire.log 2>&1 & pids+=($!)
 wireplumber >test-results/wireplumber.log 2>&1 & pids+=($!)
-dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_ACCESSIBILITY
+dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_ACCESSIBILITY DISPLAY XAUTHORITY GDK_BACKEND
 if [[ "$XDG_CURRENT_DESKTOP" == KDE ]]; then
   backend="$(dpkg -L xdg-desktop-portal-kde | sed -n '/\/xdg-desktop-portal-kde$/p' | head -1)"
 else

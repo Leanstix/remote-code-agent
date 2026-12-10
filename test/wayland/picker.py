@@ -1,6 +1,7 @@
 """Approve only the fixture window in the isolated CI desktop's native picker."""
 import time
 import os
+import subprocess
 import pyatspi
 from gi.repository import Gio, GLib
 connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -43,19 +44,14 @@ def visit(item, depth=0, portal=False):
                 selected_at = time.monotonic()
                 print('Selected test application window', selected, flush=True)
             elif os.environ.get('REMOTE_CODE_TEST_DESKTOP') == 'gnome':
-                try:
-                    focused = item.queryComponent().grabFocus()
-                except (NotImplementedError, RuntimeError):
-                    focused = False
-                for attempt in range(12):
-                    if focused or item.getState().contains(pyatspi.STATE_FOCUSED):
-                        press_key(0xff0d)
-                        selected = True
-                        selected_at = time.monotonic()
-                        print('Activated fixture picker row with the isolated compositor test keyboard', flush=True)
-                        break
-                    press_key(0xff09)
-                    time.sleep(.1)
+                bounds = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+                x, y = bounds.x + bounds.width // 2, bounds.y + bounds.height // 2
+                if not (0 <= x < 1280 and 0 <= y < 1000):
+                    raise RuntimeError('Fixture row is outside the isolated picker display')
+                subprocess.run(['xdotool', 'mousemove', str(x), str(y), 'click', '1'], check=True)
+                selected = True
+                selected_at = time.monotonic()
+                print('Clicked the fixture row in the native portal picker', flush=True)
         if portal and selected and time.monotonic() - selected_at > .5 and role in ('push button', 'button') and name.lower() in ('share', 'allow', 'start sharing'):
             states = item.getState()
             if states.contains(pyatspi.STATE_SENSITIVE) and states.contains(pyatspi.STATE_ENABLED):
