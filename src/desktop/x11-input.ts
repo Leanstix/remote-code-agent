@@ -96,18 +96,18 @@ export async function x11Input(sourceId: string) {
       const modifiers: Record<string, string> = { Control: 'ctrl', Alt: 'alt', Shift: 'shift', Meta: 'super' };
       const name = value.key === 'Enter' ? 'Return' : value.key === 'Space' ? 'space' : /^[A-Z]$/.test(value.key) ? value.key.toLowerCase() : value.key;
       const key = [...value.modifiers.map(modifier => modifiers[modifier]), name].join('+');
-      await command('xdotool', ['key', '--clearmodifiers', '--window', id!, key]);
+      await command('xdotool', ['key', '--clearmodifiers', key]);
       return;
     }
     const lines = textInput(message).split('\n');
     for (let index = 0; index < lines.length; index++) {
       await focused();
-      if (index) await command('xdotool', ['key', '--clearmodifiers', '--window', id!, 'shift+Return']);
-      if (lines[index]) await command('xdotool', ['type', '--clearmodifiers', '--window', id!, '--delay', '1', '--', lines[index]], 20_000);
+      if (index) await command('xdotool', ['key', '--clearmodifiers', 'shift+Return']);
+      if (lines[index]) await command('xdotool', ['type', '--clearmodifiers', '--delay', '2', '--', lines[index]], 25_000);
     }
     if (message.enter) {
       await focused();
-      await command('xdotool', ['key', '--clearmodifiers', '--window', id!, 'Return']);
+      await command('xdotool', ['key', '--clearmodifiers', 'Return']);
     }
   }
   return { input, validate };
