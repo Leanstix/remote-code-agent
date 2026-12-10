@@ -14,7 +14,7 @@
     for (const type of ['pointerdown', 'pointerup', 'pointermove', 'keydown', 'wheel']) {
       document.addEventListener(type, event => {
         window.nativeEvents.push({ type, x: event.clientX, y: event.clientY, buttons: event.buttons,
-          key: event.key, meta: event.metaKey, shift: event.shiftKey });
+          deltaY: event.deltaY, deltaX: event.deltaX, key: event.key, meta: event.metaKey, shift: event.shiftKey });
         if (window.nativeEvents.length > 100) window.nativeEvents.shift();
       });
     }
