@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { desktopWorker } from './desktop/worker.js';
 import { shareSource } from './share.js';
-import { x11Input } from './desktop/x11-input.js';
+import { windowControls } from './desktop/controls.js';
 
 async function waitForDesktop(worker: ReturnType<typeof desktopWorker>) {
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -22,7 +22,7 @@ export async function listWindows() {
 export async function shareWindow(windowId: string, interactive = false) {
   const window = (await listWindows()).find(window => window.id === windowId);
   if (!window) throw new Error('Select an exact window ID from remote-code windows');
-  const controls = interactive ? await x11Input(windowId) : undefined;
+  const controls = interactive ? await windowControls(windowId) : undefined;
   const worker = desktopWorker('capture', windowId);
   const sourceId = randomUUID();
   const frames = new Map<number, { at: number; width: number; height: number }>();

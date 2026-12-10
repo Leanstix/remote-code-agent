@@ -4,7 +4,7 @@ import { dragPoints, pixelPoint, scrollSteps, shortcut, textInput, type Bounds, 
 
 export type NativeDriver = {
   bounds(): Bounds;
-  focus(): void;
+  focus(): void | Promise<void>;
   focused(): void;
   move(point: Point, dragging?: boolean): void;
   button(button: 'left' | 'right', down: boolean): void;
@@ -17,7 +17,7 @@ export function nativeControls(driver: NativeDriver): DesktopControls {
   return {
     async validate() { driver.bounds(); },
     async input(message: SourceInput) {
-      driver.focus();
+      await driver.focus();
       const bounds = driver.bounds();
       const point = (value: Point) => {
         const relative = pixelPoint(value.x, value.y, bounds.width, bounds.height);
