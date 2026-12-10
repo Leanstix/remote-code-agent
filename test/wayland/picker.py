@@ -45,7 +45,7 @@ def visit(item, depth=0, portal=False):
             elif os.environ.get('REMOTE_CODE_TEST_DESKTOP') == 'gnome':
                 try:
                     focused = item.queryComponent().grabFocus()
-                except NotImplementedError:
+                except (NotImplementedError, RuntimeError):
                     focused = False
                 for attempt in range(12):
                     if focused or item.getState().contains(pyatspi.STATE_FOCUSED):
