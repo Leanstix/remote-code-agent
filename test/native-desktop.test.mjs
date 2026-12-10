@@ -37,8 +37,11 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       if (process.platform === 'darwin') (await import('../dist/desktop/macos-api.js')).macosApi();
     });
     await t.test('capture an existing application window', async () => {
-      console.log('Capture inventory', JSON.stringify({ selected: window.id, windows: await listWindows() }));
-      worker = desktopWorker('capture', window.id);
+      const inventory = await listWindows();
+      console.log('Capture inventory', JSON.stringify({ selected: window.id, windows: inventory }));
+      const selected = inventory.find(source => source.id.split(':')[1] === window.id.split(':')[1]);
+      assert.ok(selected, 'The selected native window must appear in the capture inventory');
+      worker = desktopWorker('capture', selected.id);
       let frame;
       for (let attempt = 0; attempt < 100; attempt++) {
         frame = worker.read().frame;
