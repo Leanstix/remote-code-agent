@@ -27,4 +27,4 @@ fi
 "$backend" >test-results/backend.log 2>&1 & pids+=($!)
 /usr/libexec/xdg-desktop-portal >test-results/portal.log 2>&1 & pids+=($!)
 /usr/bin/python3 test/wayland/picker.py >test-results/picker.log 2>&1 & pids+=($!)
-REMOTE_CODE_WAYLAND_TESTS=1 node --test test/wayland/native.test.mjs
+timeout 150s env REMOTE_CODE_WAYLAND_TESTS=1 node --test test/wayland/native.test.mjs

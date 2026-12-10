@@ -2,7 +2,7 @@ name: Native desktop
 on:
   push:
     branches: [feat/native-desktop-controls]
-    paths: ['src/**', 'test/**', 'package*.json', '.github/workflows/native-desktop.yml']
+    paths: ['src/**', 'test/**', '!test/wayland/**', 'package*.json', '.github/workflows/native-desktop.yml']
   workflow_dispatch:
 permissions:
   contents: read
