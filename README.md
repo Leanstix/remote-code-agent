@@ -8,7 +8,40 @@ An npm-distributed TypeScript CLI is the starting proposal. Native components ma
 
 ## Status
 
-Foundation only: this repository contains documentation, not an implementation. No platform support or end-to-end functionality has been verified.
+The TypeScript agent pairs through an account-approved code, lists existing tmux panes, and relays one explicitly selected pane. Remote input is opt-in. Screens update approximately once per second. Navigation keys support interactive terminal questions. The underlying session keeps running when sharing stops.
+
+## Install from source
+
+Requires Node.js 24 or newer and tmux. Linux is verified. macOS and WSL require runtime testing. Native Windows application capture remains planned.
+
+```sh
+npm ci
+npm run build
+npm test
+npm link
+remote-code pair --server http://localhost:3001
+```
+
+Sign in on the website, enter the displayed code, and approve the workstation. Pairing expires after ten minutes. Remote servers require HTTPS. Device credentials are stored in `~/.remote-code/device.json` with restricted file permissions. `REMOTE_CODE_CONFIG` overrides this path for development.
+
+## Share existing work
+
+```sh
+remote-code panes
+remote-code share --pane %0
+```
+
+Choose the exact pane ID printed by `panes`. This shares the existing terminal screen. Enable input explicitly when needed.
+
+```sh
+remote-code share --pane %0 --interactive
+```
+
+Open a web or Android client with the same account, select the source, and send a follow-up or navigation key. Text is a single line. Sending text presses Enter. Interrupt sends Ctrl+C to the selected terminal. The assistant decides when to process follow-ups.
+
+Ctrl+C in the sharing agent stops sharing. Revoke the workstation from the website to remove access. On reconnect, the agent checks that the same terminal process still exists. Inputs with unknown delivery outcomes require checking the terminal before retrying.
+
+The current adapter attaches to tmux. General application-window selection, native Windows capture, video streaming, and per-assistant structured controls remain planned. There is no published npm release yet.
 
 ## Related repositories
 
