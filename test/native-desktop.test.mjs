@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import { _electron } from 'playwright';
+import jpeg from 'jpeg-js';
 import { desktopWorker } from '../dist/desktop/worker.js';
 import { windowControls } from '../dist/desktop/controls.js';
 import { listWindows } from '../dist/windows.js';
@@ -49,7 +50,14 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
         await setTimeout(100);
       }
       assert.ok(frame, 'A real native application image is required');
-      assert.equal(Buffer.from(frame.jpeg, 'base64').subarray(0, 2).toString('hex'), 'ffd8');
+      const encoded = Buffer.from(frame.jpeg, 'base64');
+      const decoded = jpeg.decode(encoded);
+      let low = 255, high = 0;
+      for (let index = 0; index < decoded.data.length; index += 4) {
+        low = Math.min(low, decoded.data[index]); high = Math.max(high, decoded.data[index]);
+      }
+      assert.ok(high - low > 100, 'The captured application must contain visible content');
+      await writeFile(`test-results/${process.platform}-captured.jpg`, encoded);
     });
     await t.test('click, Unicode multiline text, shortcuts, scroll, and drag', async () => {
       const controls = await windowControls(window.id);
