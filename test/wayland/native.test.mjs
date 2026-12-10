@@ -13,7 +13,14 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
  try {
   const page=await app.firstWindow();
   await page.getByRole('button',{name:'Answer question'}).waitFor();
-  worker=desktopWorker('capture','portal:window',{interactive:process.env.REMOTE_CODE_TEST_DESKTOP !== 'kde'});
+  worker=desktopWorker('capture','portal:window',{interactive:true});
+  if(process.env.REMOTE_CODE_TEST_DESKTOP === 'kde') {
+   await assert.rejects(async () => {
+    for(let attempt=0;attempt<120;attempt++){worker.read();await setTimeout(100);}
+   }, /exactly one application window/);
+   console.log('KDE 5.27 monitor fallback rejected before capture or input');
+   return;
+  }
   let frame;
   for(let i=0;i<180;i++){ frame=worker.read().frame; if(frame) break; await setTimeout(500); }
   assert.ok(frame,'A selected Wayland window must produce an image');
