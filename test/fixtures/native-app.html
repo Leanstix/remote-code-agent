@@ -10,6 +10,14 @@
   <div id="drop" style="position:absolute;left:800px;top:300px;width:100px;height:100px;border:3px solid teal">Drop here</div>
   <p id="drag-result"></p>
   <script>
+    window.nativeEvents = [];
+    for (const type of ['pointerdown', 'pointerup', 'pointermove', 'keydown', 'wheel']) {
+      document.addEventListener(type, event => {
+        window.nativeEvents.push({ type, x: event.clientX, y: event.clientY, buttons: event.buttons,
+          key: event.key, meta: event.metaKey, shift: event.shiftKey });
+        if (window.nativeEvents.length > 100) window.nativeEvents.shift();
+      });
+    }
     const drag = document.getElementById('drag');
     let active = false;
     drag.onpointerdown = event => { active = true; drag.setPointerCapture(event.pointerId); };

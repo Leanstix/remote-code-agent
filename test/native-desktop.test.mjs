@@ -69,6 +69,7 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       await page.getByText('Dropped', { exact: true }).waitFor();
       await page.screenshot({ path: `test-results/${process.platform}-native.png` });
     });
+    console.log('Native application events', JSON.stringify(await page.evaluate(() => window.nativeEvents)));
     await page.screenshot({ path: `test-results/${process.platform}-final.png` });
   } finally {
     worker?.close();
