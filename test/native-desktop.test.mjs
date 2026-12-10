@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { mkdir } from 'node:fs/promises';
+import { setTimeout } from 'node:timers/promises';
+import { _electron } from 'playwright';
+import { desktopWorker } from '../dist/desktop/worker.js';
+import { windowControls } from '../dist/desktop/controls.js';
+
+test('native application capture and interaction', { skip: !process.env.REMOTE_CODE_NATIVE_TESTS, timeout: 120_000 }, async t => {
+  const require = createRequire(import.meta.url);
+  const application = await _electron.launch({ executablePath: require('electron'),
+    args: [fileURLToPath(new URL('./fixtures/native-app.cjs', import.meta.url))] });
+  let worker;
+  await mkdir('test-results', { recursive: true });
+  try {
+    const page = await application.firstWindow();
+    await page.getByRole('button', { name: 'Answer question' }).waitFor();
+    const window = await application.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return { id: window.getMediaSourceId(), bounds: window.getBounds(), content: window.getContentBounds() };
+    });
+    const point = async selector => {
+      const rect = await page.locator(selector).boundingBox();
+      const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      const content = process.platform === 'linux' ? { x: 0, y: 0 } : {
+        x: window.content.x - window.bounds.x, y: window.content.y - window.bounds.y,
+      };
+      const width = process.platform === 'linux' ? viewport.width : window.bounds.width;
+      const height = process.platform === 'linux' ? viewport.height : window.bounds.height;
+      return { x: (content.x + rect.x + rect.width / 2) / width, y: (content.y + rect.y + rect.height / 2) / height };
+    };
+    await t.test('native input library loads', async () => {
+      if (process.platform === 'win32') (await import('../dist/desktop/windows-api.js')).windowsApi();
+      if (process.platform === 'darwin') (await import('../dist/desktop/macos-api.js')).macosApi();
+    });
+    await t.test('capture an existing application window', async () => {
+      worker = desktopWorker('capture', window.id);
+      let frame;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        frame = worker.read().frame;
+        if (frame) break;
+        await setTimeout(100);
+      }
+      assert.ok(frame, 'A real native application image is required');
+      assert.equal(Buffer.from(frame.jpeg, 'base64').subarray(0, 2).toString('hex'), 'ffd8');
+    });
+    await t.test('click, Unicode multiline text, shortcuts, scroll, and drag', async () => {
+      const controls = await windowControls(window.id);
+      await controls.input({ type: 'pointer', ...await point('#answer'), button: 'left' });
+      await page.getByRole('button', { name: 'Answered', exact: true }).waitFor();
+      await controls.input({ type: 'pointer', ...await point('#text'), button: 'left' });
+      const text = 'First line\nSecond line with Unicode café 😀';
+      await controls.input({ type: 'input', text, enter: false });
+      await page.waitForFunction(text => document.querySelector('#text').value === text, text);
+      await controls.input({ type: 'key', key: 'A', modifiers: ['Primary'] });
+      await controls.input({ type: 'input', text: 'Replaced by shortcut', enter: false });
+      await page.waitForFunction(() => document.querySelector('#text').value === 'Replaced by shortcut');
+      await controls.input({ type: 'scroll', ...await point('#scroll'), deltaY: 3, deltaX: 0 });
+      await page.waitForFunction(() => document.querySelector('#scroll').scrollTop > 0);
+      await controls.input({ type: 'drag', points: [await point('#drag'), await point('#drop')], durationMs: 600 });
+      await page.getByText('Dropped', { exact: true }).waitFor();
+      await page.screenshot({ path: `test-results/${process.platform}-native.png` });
+    });
+    await page.screenshot({ path: `test-results/${process.platform}-final.png` });
+  } finally {
+    worker?.close();
+    await application.close();
+  }
+});

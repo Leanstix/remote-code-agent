@@ -1,0 +1,24 @@
+<!doctype html>
+<html><head><title>Remote Code native controls</title></head>
+<body style="font:20px sans-serif;padding:24px">
+  <button id="answer" style="padding:20px" onclick="this.textContent='Answered'">Answer question</button>
+  <textarea id="text" aria-label="Instructions" style="display:block;width:500px;height:130px;margin:20px 0"></textarea>
+  <div id="scroll" style="width:350px;height:140px;overflow:scroll;border:2px solid black">
+    <div style="height:1600px;width:1500px">Scrollable application content</div>
+  </div>
+  <div id="drag" style="position:absolute;left:650px;top:140px;width:100px;height:80px;background:teal;touch-action:none">Drag me</div>
+  <div id="drop" style="position:absolute;left:800px;top:300px;width:100px;height:100px;border:3px solid teal">Drop here</div>
+  <p id="drag-result"></p>
+  <script>
+    const drag = document.getElementById('drag');
+    let active = false;
+    drag.onpointerdown = event => { active = true; drag.setPointerCapture(event.pointerId); };
+    drag.onpointerup = event => {
+      const target = document.getElementById('drop').getBoundingClientRect();
+      if (active && event.clientX >= target.left && event.clientX <= target.right && event.clientY >= target.top && event.clientY <= target.bottom) {
+        document.getElementById('drag-result').textContent = 'Dropped';
+      }
+      active = false;
+    };
+  </script>
+</body></html>
