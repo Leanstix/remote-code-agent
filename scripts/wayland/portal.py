@@ -76,8 +76,7 @@ class PortalSession:
         started = self.request(interface, 'Start', '(osa{sv})', (self.path, ''), {})
         streams = started.get('streams', [])
         if len(streams) != 1 or streams[0][1].get('source_type', 2) != 2:
-            raise RuntimeError('The portal must provide exactly one application window. Choose a window in the system picker. '
-                               + str({'streams': len(streams), 'types': [stream[1].get('source_type') for stream in streams]}))
+            raise RuntimeError('The portal must provide exactly one application window. This backend may not support interactive window sharing. Try view-only sharing or an X11 session.')
         if self.interactive and started.get('devices', 0) & 3 != 3:
             raise RuntimeError('The system picker did not grant both keyboard and pointer input')
         self.stream, properties = streams[0]
