@@ -51,7 +51,7 @@ class PortalInput:
         kind = message['type']
         if kind == 'input':
             text = message['text'].replace('\r\n', '\n').replace('\r', '\n')
-            if not text or len(text) > 8000 or any(ord(char) < 32 and char not in '\n\t' for char in text):
+            if not text or len(text) > 8000 or any((ord(char) < 32 and char not in '\n\t') or ord(char) == 127 for char in text):
                 raise ValueError('Unsupported input text')
             for char in text:
                 if char == '\t':
