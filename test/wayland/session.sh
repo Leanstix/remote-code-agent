@@ -42,7 +42,11 @@ if [[ "$XDG_CURRENT_DESKTOP" == KDE ]]; then
 else
   backend="$(dpkg -L xdg-desktop-portal-gnome | sed -n '/\/xdg-desktop-portal-gnome$/p' | head -1)"
 fi
-"$backend" >test-results/backend.log 2>&1 & pids+=($!)
+if [[ "$XDG_CURRENT_DESKTOP" == GNOME ]]; then
+  gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.StartServiceByName org.freedesktop.impl.portal.desktop.gnome 0 >test-results/backend.log
+else
+  "$backend" >test-results/backend.log 2>&1 & pids+=($!)
+fi
 /usr/libexec/xdg-desktop-portal >test-results/portal.log 2>&1 & pids+=($!)
 /usr/bin/python3 test/wayland/picker.py >test-results/picker.log 2>&1 & pids+=($!)
 timeout 150s env REMOTE_CODE_WAYLAND_TESTS=1 node --test test/wayland/native.test.mjs

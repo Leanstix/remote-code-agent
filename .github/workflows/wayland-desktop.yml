@@ -44,7 +44,9 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest discover -s test/wayland -p 'test_*.py'
           PYTHONPYCACHEPREFIX=/tmp/remote-code-pycache /usr/bin/python3 -m py_compile scripts/wayland/*.py
       - name: Exercise a native Wayland desktop
-        run: dbus-run-session -- bash test/wayland/session.sh
+        run: |
+          mkdir -p test-results
+          dbus-run-session -- bash test/wayland/session.sh 2>&1 | tee test-results/session.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
