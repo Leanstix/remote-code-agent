@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           if [ "$REMOTE_CODE_TEST_DESKTOP" = gnome ]; then
-            desktop_packages=(gnome-shell xdg-desktop-portal-gnome)
+            desktop_packages=(gnome-shell xdg-desktop-portal-gnome xwayland)
           else
             desktop_packages=(kwin-wayland xwayland xdg-desktop-portal-kde qtwayland5 plasma-workspace)
           fi
