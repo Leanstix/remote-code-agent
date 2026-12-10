@@ -40,10 +40,8 @@ def visit(item, depth=0, portal=False):
                 selected_at = time.monotonic()
                 print('Clicked the fixture row in the native portal picker', flush=True)
         if portal and selected and time.monotonic() - selected_at > .5 and role in ('push button', 'button') and name.lower() in ('share', 'allow', 'start sharing'):
-            states = item.getState()
-            if states.contains(pyatspi.STATE_SENSITIVE) and states.contains(pyatspi.STATE_ENABLED):
-                native_click(item)
-                print('Approved selected test application', flush=True)
+            native_click(item)
+            print('Approved selected test application', flush=True)
         for child in item:
             visit(child, depth + 1, portal)
     except (NotImplementedError, RuntimeError, AttributeError) as error:

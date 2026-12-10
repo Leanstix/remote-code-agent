@@ -15,7 +15,7 @@ export default class PickerTest extends Extension {
   Click(x, y) {
     const window = global.get_window_actors().map(actor => actor.meta_window).find(window => window.get_title() === 'Remote Desktop');
     if (!window) throw new Error('The isolated portal picker is unavailable');
-    const bounds = window.get_buffer_rect();
+    const bounds = window.get_frame_rect();
     if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) throw new Error('Point leaves the picker');
     Main.overview.hide();
     Main.activateWindow(window);
