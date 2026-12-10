@@ -12,6 +12,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
       - name: Install native Wayland runtime
         run: |
           sudo apt-get update
@@ -21,3 +26,10 @@ jobs:
           /usr/bin/python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; Gst.init(None); assert Gst.ElementFactory.find('pipewiresrc'); assert Gst.ElementFactory.find('jpegenc'); print(Gst.version_string())"
           QT_QPA_PLATFORM=offscreen kwin_wayland --help
           PYTHONPYCACHEPREFIX=/tmp/remote-code-pycache /usr/bin/python3 -m py_compile scripts/wayland/*.py
+      - name: Exercise a native Wayland desktop
+        run: dbus-run-session -- bash test/wayland/session.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wayland-desktop
+          path: test-results
