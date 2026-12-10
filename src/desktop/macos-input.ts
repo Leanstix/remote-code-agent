@@ -52,6 +52,7 @@ export async function macosInput(sourceId: string) {
       api.release(application);
     }
   }
+  let heldButton: 'left' | 'right' = 'left';
   let position: Point = { x: 0, y: 0 };
   function post(event: bigint) {
     if (!event) throw new Error('macOS could not create an input event');
@@ -83,11 +84,11 @@ export async function macosInput(sourceId: string) {
     },
     move(point, dragging) {
       focused(); position = point;
-      const event = api.mouse(null, dragging ? 6 : 5, point, 0) as bigint;
+      const event = api.mouse(null, dragging ? (heldButton === 'right' ? 7 : 6) : 5, point, 0) as bigint;
       api.flags(event, 0); post(event);
     },
     button(button, down) {
-      if (down) focused();
+      if (down) { focused(); heldButton = button; }
       const event = api.mouse(null, button === 'right' ? (down ? 3 : 4) : (down ? 1 : 2), position, button === 'right' ? 1 : 0) as bigint;
       api.flags(event, 0); api.integer(event, 1, 1); post(event);
     },

@@ -77,12 +77,21 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       await page.waitForFunction(() => document.querySelector('#text').value === 'Replaced by shortcut');
       await controls.input({ type: 'scroll', ...await point('#scroll'), deltaY: 3, deltaX: 0 });
       await page.waitForFunction(() => document.querySelector('#scroll').scrollTop > 0);
+      await controls.input({ type: 'scroll', ...await point('#scroll'), deltaY: 0, deltaX: 3 });
+      await page.waitForFunction(() => document.querySelector('#scroll').scrollLeft > 0);
+      await controls.input({ type: 'key', key: 'P', modifiers: ['Primary', 'Shift'] });
+      await page.getByText('Shortcut received', { exact: true }).waitFor();
       await controls.input({ type: 'drag', points: [await point('#drag'), await point('#drop')], durationMs: 600 });
       await page.getByText('Dropped', { exact: true }).waitFor();
       await page.screenshot({ path: `test-results/${process.platform}-native.png` });
     });
     console.log('Native application events', JSON.stringify(await page.evaluate(() => window.nativeEvents)));
     await page.screenshot({ path: `test-results/${process.platform}-final.png` });
+    await t.test('input stops when the selected window closes', async () => {
+      const controls = await windowControls(window.id);
+      await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+      await assert.rejects(controls.validate());
+    });
   } finally {
     worker?.close();
     await application.close();
