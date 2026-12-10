@@ -2,9 +2,10 @@
 import time
 import pyatspi
 selected = False
+selected_at = 0
 
 def visit(item, depth=0, portal=False):
-    global selected
+    global selected, selected_at
     if item is None or depth > 35:
         return
     try:
@@ -12,19 +13,19 @@ def visit(item, depth=0, portal=False):
         portal = portal or ('portal' in name.lower()) or name == 'gnome-shell'
         if name or role in ('frame', 'dialog', 'push button', 'toggle button', 'radio button', 'list item'):
             print(' ' * depth, role, repr(name), flush=True)
-        if portal and name == 'Remote Code native controls' and role != 'frame':
+        if portal and not selected and name == 'Remote Code native controls' and role in ('list item', 'table cell', 'check box', 'radio button'):
             action = item.queryAction()
+            names = [action.getName(index) for index in range(action.nActions)]
+            print('Fixture selection actions', names, flush=True)
             if action.nActions:
-                action.doAction(0)
-                selected = True
-                print('Selected test application window', flush=True)
-            else:
-                parent = item.parent
-                parent.querySelection().selectChild(item.getIndexInParent())
-                selected = True
-        if portal and selected and role in ('push button', 'button') and name.lower() in ('share', 'allow', 'start sharing'):
-            item.queryAction().doAction(0)
-            print('Approved selected test application', flush=True)
+                selected = bool(action.doAction(0))
+                selected_at = time.monotonic()
+                print('Selected test application window', selected, flush=True)
+        if portal and selected and time.monotonic() - selected_at > .5 and role in ('push button', 'button') and name.lower() in ('share', 'allow', 'start sharing'):
+            states = item.getState()
+            if states.contains(pyatspi.STATE_SENSITIVE) and states.contains(pyatspi.STATE_ENABLED):
+                accepted = item.queryAction().doAction(0)
+                print('Approved selected test application', accepted, flush=True)
         for child in item:
             visit(child, depth + 1, portal)
     except (NotImplementedError, RuntimeError, AttributeError):
