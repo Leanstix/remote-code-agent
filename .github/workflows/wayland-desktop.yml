@@ -1,9 +1,14 @@
 name: Wayland desktop
 on:
   push:
-    branches: [feat/native-desktop-controls]
+    branches: [main]
+    paths: ['scripts/wayland/**', 'test/wayland/**', 'src/desktop/worker.ts', 'src/windows.ts', '.github/workflows/wayland-desktop.yml']
+  pull_request:
     paths: ['scripts/wayland/**', 'test/wayland/**', 'src/desktop/worker.ts', 'src/windows.ts', '.github/workflows/wayland-desktop.yml']
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

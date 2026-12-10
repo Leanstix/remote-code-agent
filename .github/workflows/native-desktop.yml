@@ -1,9 +1,14 @@
 name: Native desktop
 on:
   push:
-    branches: [feat/native-desktop-controls]
+    branches: [main]
+    paths: ['src/**', 'test/**', '!test/wayland/**', 'package*.json', '.github/workflows/native-desktop.yml']
+  pull_request:
     paths: ['src/**', 'test/**', '!test/wayland/**', 'package*.json', '.github/workflows/native-desktop.yml']
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
