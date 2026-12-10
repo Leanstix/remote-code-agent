@@ -6,8 +6,8 @@ import { pixelPoint, shortcut, textInput, dragPoints, scrollSteps } from './inpu
 export { pixelPoint } from './input.js';
 
 const execute = promisify(execFile);
-async function command(program: string, args: string[]) {
-  try { return (await execute(program, args, { timeout: 5000, maxBuffer: 32_768,
+async function command(program: string, args: string[], timeout = 5000) {
+  try { return (await execute(program, args, { timeout, maxBuffer: 32_768,
     env: { ...process.env, LC_ALL: 'C.UTF-8' } })).stdout.trim(); }
   catch (error) { throw new Error(`Window input failed. Check that ${program} is installed and the selected X11 window is available.`, { cause: error }); }
 }
@@ -102,7 +102,7 @@ export async function x11Input(sourceId: string) {
     for (let index = 0; index < lines.length; index++) {
       await focused();
       if (index) await command('xdotool', ['key', '--clearmodifiers', '--window', id!, 'shift+Return']);
-      if (lines[index]) await command('xdotool', ['type', '--clearmodifiers', '--window', id!, '--delay', '0', '--', lines[index]]);
+      if (lines[index]) await command('xdotool', ['type', '--clearmodifiers', '--window', id!, '--delay', '1', '--', lines[index]], 20_000);
     }
     if (message.enter) {
       await focused();
