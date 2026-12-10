@@ -44,7 +44,8 @@ export function macosApi() {
     keyboard: cg.func('void *CGEventCreateKeyboardEvent(void *, uint16_t, bool)'),
     unicode: cg.func('void CGEventKeyboardSetUnicodeString(void *, long, const uint16_t *)'),
     flags: cg.func('void CGEventSetFlags(void *, uint64_t)'),
-    post: cg.func('void CGEventPostToPid(int, void *)'),
+    post: cg.func('void CGEventPost(uint32_t, void *)'),
+    integer: cg.func('void CGEventSetIntegerValueField(void *, uint32_t, int64_t)'),
     warp: cg.func('CGWarpMouseCursorPosition', 'int', [point]),
   };
 }

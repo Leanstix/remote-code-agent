@@ -55,7 +55,7 @@ export async function macosInput(sourceId: string) {
   let position: Point = { x: 0, y: 0 };
   function post(event: bigint) {
     if (!event) throw new Error('macOS could not create an input event');
-    try { api.post(owner, event); } finally { api.release(event); }
+    try { api.post(0, event); } finally { api.release(event); }
   }
   return nativeControls({
     bounds, focused,
@@ -87,7 +87,8 @@ export async function macosInput(sourceId: string) {
     },
     button(button, down) {
       if (down) focused();
-      post(api.mouse(null, button === 'right' ? (down ? 3 : 4) : (down ? 1 : 2), position, button === 'right' ? 1 : 0));
+      const event = api.mouse(null, button === 'right' ? (down ? 3 : 4) : (down ? 1 : 2), position, button === 'right' ? 1 : 0) as bigint;
+      api.integer(event, 1, 1); post(event);
     },
     scroll(point, deltaX, deltaY) {
       focused(); api.warp(point);
