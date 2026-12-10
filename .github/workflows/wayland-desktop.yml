@@ -31,7 +31,7 @@ jobs:
           else
             desktop_packages=(kwin-wayland xwayland xdg-desktop-portal-kde qtwayland5 plasma-workspace)
           fi
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${desktop_packages[@]}" xdg-desktop-portal pipewire wireplumber python3-gi python3-pyatspi at-spi2-core gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good dbus-x11 xwayland xdotool x11-utils
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${desktop_packages[@]}" xdg-desktop-portal pipewire wireplumber python3-gi python3-pyatspi at-spi2-core gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good dbus-x11
       - name: Check portal and capture dependencies
         run: |
           /usr/bin/python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; Gst.init(None); assert Gst.ElementFactory.find('pipewiresrc'); assert Gst.ElementFactory.find('jpegenc'); print(Gst.version_string())"

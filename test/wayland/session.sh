@@ -17,23 +17,21 @@ cleanup() {
 trap cleanup EXIT
 if [[ "${REMOTE_CODE_TEST_DESKTOP:-kde}" == gnome ]]; then
   export XDG_CURRENT_DESKTOP=GNOME
+  export XDG_DATA_HOME="$XDG_RUNTIME_DIR/data"
+  extension_dir="$XDG_DATA_HOME/gnome-shell/extensions/remote-code-picker-test@local"
+  mkdir -p "$extension_dir"
+  cp test/wayland/gnome-picker/* "$extension_dir/"
+  gsettings set org.gnome.shell disable-user-extensions false
+  gsettings set org.gnome.shell enabled-extensions "['remote-code-picker-test@local']"
   gnome-shell --wayland --headless --virtual-monitor 1280x1000 --wayland-display "$WAYLAND_DISPLAY" >test-results/compositor.log 2>&1 & pids+=($!)
 else
   export XDG_CURRENT_DESKTOP=KDE
   kwin_wayland --virtual --socket "$WAYLAND_DISPLAY" --width 1280 --height 1000 --no-lockscreen >test-results/compositor.log 2>&1 & pids+=($!)
 fi
 for attempt in {1..100}; do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep .1; done
-if [[ "$XDG_CURRENT_DESKTOP" == GNOME ]]; then
-  export DISPLAY=:0 GDK_BACKEND=x11
-  for attempt in {1..100}; do
-    auth_files=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)
-    if [[ -f "${auth_files[0]}" ]]; then export XAUTHORITY="${auth_files[0]}"; break; fi
-    sleep .1
-  done
-fi
 pipewire >test-results/pipewire.log 2>&1 & pids+=($!)
 wireplumber >test-results/wireplumber.log 2>&1 & pids+=($!)
-dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_ACCESSIBILITY DISPLAY XAUTHORITY GDK_BACKEND
+dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_ACCESSIBILITY GDK_BACKEND
 if [[ "$XDG_CURRENT_DESKTOP" == KDE ]]; then
   backend="$(dpkg -L xdg-desktop-portal-kde | sed -n '/\/xdg-desktop-portal-kde$/p' | head -1)"
 else

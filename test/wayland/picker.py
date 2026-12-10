@@ -1,7 +1,14 @@
 """Approve only the fixture window in the isolated CI desktop's native picker."""
 import time
 import os
-import subprocess
+from gi.repository import Gio, GLib
+connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+def native_click(item):
+    bounds = item.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+    x, y = bounds.x + bounds.width / 2, bounds.y + bounds.height / 2
+    connection.call_sync("org.remote_code.TestPicker", "/org/remote_code/TestPicker", "org.remote_code.TestPicker", "Click",
+        GLib.Variant("(dd)", (x, y)), None, Gio.DBusCallFlags.NONE, 5000, None)
 import pyatspi
 selected = False
 selected_at = 0
@@ -28,19 +35,15 @@ def visit(item, depth=0, portal=False):
                 selected_at = time.monotonic()
                 print('Selected test application window', selected, flush=True)
             elif os.environ.get('REMOTE_CODE_TEST_DESKTOP') == 'gnome':
-                bounds = item.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
-                x, y = bounds.x + bounds.width // 2, bounds.y + bounds.height // 2
-                if not (0 <= x < 1280 and 0 <= y < 1000):
-                    raise RuntimeError('Fixture row is outside the isolated picker display')
-                subprocess.run(['xdotool', 'mousemove', str(x), str(y), 'click', '1'], check=True)
+                native_click(item)
                 selected = True
                 selected_at = time.monotonic()
                 print('Clicked the fixture row in the native portal picker', flush=True)
         if portal and selected and time.monotonic() - selected_at > .5 and role in ('push button', 'button') and name.lower() in ('share', 'allow', 'start sharing'):
             states = item.getState()
             if states.contains(pyatspi.STATE_SENSITIVE) and states.contains(pyatspi.STATE_ENABLED):
-                accepted = item.queryAction().doAction(0)
-                print('Approved selected test application', accepted, flush=True)
+                native_click(item)
+                print('Approved selected test application', flush=True)
         for child in item:
             visit(child, depth + 1, portal)
     except (NotImplementedError, RuntimeError, AttributeError) as error:
