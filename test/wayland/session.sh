@@ -7,7 +7,14 @@ export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1 GDK_BACKEND=wayland
 export KWIN_COMPOSE=O2 KWIN_DRM_NO_AMS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software
 mkdir -p test-results
 pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
+cleanup() {
+  result=$?
+  kill "${pids[@]}" 2>/dev/null || true
+  fusermount3 -uz "$XDG_RUNTIME_DIR/doc" 2>/dev/null || true
+  rm -rf "$XDG_RUNTIME_DIR" || true
+  exit "$result"
+}
+trap cleanup EXIT
 if [[ "${REMOTE_CODE_TEST_DESKTOP:-kde}" == gnome ]]; then
   export XDG_CURRENT_DESKTOP=GNOME
   gnome-shell --wayland --headless --virtual-monitor 1280x1000 --wayland-display "$WAYLAND_DISPLAY" >test-results/compositor.log 2>&1 & pids+=($!)
