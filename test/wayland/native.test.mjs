@@ -58,5 +58,12 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
    await page.getByText('Dropped',{exact:true}).waitFor();
   }
   await page.screenshot({path:'test-results/wayland-app.png'});
- } finally {worker?.close();await app.close();}
+ } finally {
+  const page=app.windows()[0];
+  if(page){
+   console.log('Wayland native application state',JSON.stringify(await page.evaluate(()=>({events:window.nativeEvents,text:document.querySelector('#text')?.value}))));
+   await page.screenshot({path:'test-results/wayland-final.png'}).catch(()=>{});
+  }
+  worker?.close();await app.close();
+ }
 });
