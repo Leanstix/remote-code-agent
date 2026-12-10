@@ -15,11 +15,15 @@ export default class PickerTest extends Extension {
   Click(x, y) {
     const window = global.get_window_actors().map(actor => actor.meta_window).find(window => window.get_title() === 'Remote Desktop');
     if (!window) throw new Error('The isolated portal picker is unavailable');
-    const bounds = window.get_frame_rect();
+    const bounds = window.get_buffer_rect();
     if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) throw new Error('Point leaves the picker');
     Main.overview.hide();
     Main.activateWindow(window);
     console.log('Native picker click', JSON.stringify({x, y, windowX:bounds.x, windowY:bounds.y, width:bounds.width, height:bounds.height}));
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+      console.log('Native picker pointer', JSON.stringify(global.get_pointer()), global.display.get_focus_window()?.get_title(), Main.overview.visible);
+      return GLib.SOURCE_REMOVE;
+    });
     this.pointer.notify_absolute_motion(GLib.get_monotonic_time(), bounds.x + x, bounds.y + y);
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
       this.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
