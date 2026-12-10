@@ -54,7 +54,9 @@ class PortalInput:
             if not text or len(text) > 8000 or any(ord(char) < 32 and char not in '\n\t' for char in text):
                 raise ValueError('Unsupported input text')
             for char in text:
-                if char == '\n':
+                if char == '\t':
+                    self.shortcut('Tab', [])
+                elif char == '\n':
                     self.shortcut('Enter', ['Shift'])
                 else:
                     value = ord(char) if ord(char) < 256 else 0x01000000 | ord(char)

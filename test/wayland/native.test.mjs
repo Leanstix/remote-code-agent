@@ -18,5 +18,25 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
   for(let i=0;i<180;i++){ frame=worker.read().frame; if(frame) break; await setTimeout(500); }
   assert.ok(frame,'A selected Wayland window must produce an image');
   console.log('Wayland captured frame',frame.width,frame.height);
+  if(process.env.REMOTE_CODE_TEST_DESKTOP !== 'kde') {
+   const point=async selector => {
+    const box=await page.locator(selector).boundingBox();
+    const viewport=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+    return {x:(box.x+box.width/2)/viewport.width,y:(box.y+box.height/2)/viewport.height};
+   };
+   await worker.input({type:'pointer',...await point('#answer'),button:'left'});
+   await page.getByRole('button',{name:'Answered',exact:true}).waitFor();
+   await worker.input({type:'pointer',...await point('#text'),button:'left'});
+   await worker.input({type:'input',text:'First line\nSecond line café 😀',enter:false});
+   await page.waitForFunction(()=>document.querySelector('#text').value === 'First line\nSecond line café 😀');
+   await worker.input({type:'key',key:'A',modifiers:['Primary']});
+   await worker.input({type:'input',text:'Replaced by shortcut',enter:false});
+   await page.waitForFunction(()=>document.querySelector('#text').value === 'Replaced by shortcut');
+   await worker.input({type:'scroll',...await point('#scroll'),deltaY:3,deltaX:0});
+   await page.waitForFunction(()=>document.querySelector('#scroll').scrollTop > 0);
+   await worker.input({type:'drag',points:[await point('#drag'),await point('#drop')],durationMs:600});
+   await page.getByText('Dropped',{exact:true}).waitFor();
+  }
+  await page.screenshot({path:'test-results/wayland-app.png'});
  } finally {worker?.close();await app.close();}
 });
