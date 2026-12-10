@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import { _electron } from 'playwright';
+import jpeg from 'jpeg-js';
+import { writeFile } from 'node:fs/promises';
 import { desktopWorker } from '../../dist/desktop/worker.js';
 
 test('Wayland native window portal capture and input', {skip: !process.env.REMOTE_CODE_WAYLAND_TESTS, timeout:100_000}, async () => {
@@ -22,9 +24,20 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
    return;
   }
   let frame;
-  for(let i=0;i<180;i++){ frame=worker.read().frame; if(frame) break; await setTimeout(500); }
+  for(let i=0;i<180;i++){
+   frame=worker.read().frame;
+   if(frame){
+    const pixels=jpeg.decode(Buffer.from(frame.jpeg,'base64')).data;
+    let low=255,high=0;
+    for(let p=0;p<pixels.length;p+=4){low=Math.min(low,pixels[p]);high=Math.max(high,pixels[p]);}
+    if(high-low>100) break;
+    frame=undefined;
+   }
+   await setTimeout(500);
+  }
   assert.ok(frame,'A selected Wayland window must produce an image');
   console.log('Wayland captured frame',frame.width,frame.height);
+  await writeFile('test-results/wayland-captured.jpg',Buffer.from(frame.jpeg,'base64'));
   if(process.env.REMOTE_CODE_TEST_DESKTOP !== 'kde') {
    const point=async selector => {
     const box=await page.locator(selector).boundingBox();
