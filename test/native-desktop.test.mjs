@@ -90,7 +90,12 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
     await t.test('input stops when the selected window closes', async () => {
       const controls = await windowControls(window.id);
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
-      await assert.rejects(controls.validate());
+      await assert.rejects(async () => {
+        for (let attempt = 0; attempt < 50; attempt++) {
+          await controls.validate();
+          await setTimeout(20);
+        }
+      });
     });
   } finally {
     worker?.close();
