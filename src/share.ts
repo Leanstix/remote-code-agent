@@ -2,7 +2,7 @@ import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, serverUrl } from './config.js';
 import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
-import type { SharedSource, SourceInput } from './source.js';
+import type { SharedSource, SourceInput, SourceMessage } from './source.js';
 
 export async function share(paneId: string, interactive: boolean) {
   const pane = await selectPane(paneId);
@@ -30,6 +30,7 @@ export async function shareSource(source: SharedSource) {
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
   const stop = new AbortController();
   const shutdown = () => stop.abort();
+  let latest: SourceMessage | undefined;
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
   console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
@@ -53,11 +54,13 @@ export async function shareSource(source: SharedSource) {
           if (message.type === 'ready') {
             console.log('Connected to relay.');
             send({ type: 'sources', sources: [source.info] });
+            if (latest) send(latest);
             timer = setInterval(async () => {
               if (reading) return;
               reading = true;
               try {
                 const frame = await source.capture();
+                if (frame) latest = frame;
                 if (frame && socket.bufferedAmount < 256_000) send(frame);
               } catch (error) {
                 send({ type: 'sources', sources: [] });
