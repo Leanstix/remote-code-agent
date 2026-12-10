@@ -7,6 +7,7 @@ import { setTimeout } from 'node:timers/promises';
 import { _electron } from 'playwright';
 import { desktopWorker } from '../dist/desktop/worker.js';
 import { windowControls } from '../dist/desktop/controls.js';
+import { listWindows } from '../dist/windows.js';
 
 test('native application capture and interaction', { skip: !process.env.REMOTE_CODE_NATIVE_TESTS, timeout: 120_000 }, async t => {
   const require = createRequire(import.meta.url);
@@ -36,6 +37,7 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       if (process.platform === 'darwin') (await import('../dist/desktop/macos-api.js')).macosApi();
     });
     await t.test('capture an existing application window', async () => {
+      console.log('Capture inventory', JSON.stringify({ selected: window.id, windows: await listWindows() }));
       worker = desktopWorker('capture', window.id);
       let frame;
       for (let attempt = 0; attempt < 100; attempt++) {
@@ -53,7 +55,8 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       await controls.input({ type: 'pointer', ...await point('#text'), button: 'left' });
       const text = 'First line\nSecond line with Unicode café 😀';
       await controls.input({ type: 'input', text, enter: false });
-      await page.waitForFunction(text => document.querySelector('#text').value === text, text);
+      try { await page.waitForFunction(text => document.querySelector('#text').value === text, text); }
+      catch (error) { console.log('Native text result', JSON.stringify(await page.locator('#text').inputValue())); throw error; }
       await controls.input({ type: 'key', key: 'A', modifiers: ['Primary'] });
       await controls.input({ type: 'input', text: 'Replaced by shortcut', enter: false });
       await page.waitForFunction(() => document.querySelector('#text').value === 'Replaced by shortcut');
