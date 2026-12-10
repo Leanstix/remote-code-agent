@@ -13,12 +13,12 @@ async function tmux(args: string[]) {
   }
 }
 
-export type Pane = { id: string; session: string; title: string; command: string };
+export type Pane = { id: string; serverPid: string; panePid: string; session: string; title: string; command: string };
 export async function listPanes(): Promise<Pane[]> {
-  const text = await tmux(['list-panes', '-a', '-F', '#{pane_id}\t#{session_name}\t#{pane_title}\t#{pane_current_command}']);
+  const text = await tmux(['list-panes', '-a', '-F', '#{pane_id}\t#{pid}\t#{pane_pid}\t#{session_name}\t#{pane_current_command}\t#{pane_title}']);
   return text.trimEnd().split('\n').filter(Boolean).map(line => {
-    const [id, session, title, command] = line.split('\t');
-    return { id, session, title, command };
+    const [id, serverPid, panePid, session, command, ...title] = line.split('\t');
+    return { id, serverPid, panePid, session, title: title.join(' '), command };
   });
 }
 
@@ -29,15 +29,23 @@ export async function selectPane(id: string) {
   return pane;
 }
 
-export async function capturePane(id: string) {
-  return (await tmux(['capture-pane', '-p', '-t', id])).slice(-65_536);
+async function samePane(pane: Pane) {
+  const current = await selectPane(pane.id);
+  if (current.serverPid !== pane.serverPid || current.panePid !== pane.panePid) {
+    throw new Error('The selected terminal was replaced. Select it again to share it.');
+  }
 }
 
-export async function sendInput(id: string, text: string, enter: boolean) {
+export async function capturePane(pane: Pane) {
+  await samePane(pane);
+  return (await tmux(['capture-pane', '-p', '-t', pane.id])).slice(-65_536);
+}
+
+export async function sendInput(pane: Pane, text: string, enter: boolean) {
   if (!text || text.length > 8000 || /[\x00-\x1f\x7f]/.test(text)) {
     throw new Error('Send one line of plain text at a time');
   }
-  await selectPane(id);
-  await tmux(['send-keys', '-t', id, '-l', '--', text]);
-  if (enter) await tmux(['send-keys', '-t', id, 'Enter']);
+  await samePane(pane);
+  await tmux(['send-keys', '-t', pane.id, '-l', '--', text]);
+  if (enter) await tmux(['send-keys', '-t', pane.id, 'Enter']);
 }

@@ -39,7 +39,7 @@ export async function share(paneId: string, interactive: boolean) {
               if (reading) return;
               reading = true;
               try {
-                const text = await capturePane(pane.id);
+                const text = await capturePane(pane);
                 if (text !== previous) { send({ type: 'screen', sourceId, text }); previous = text; }
               } catch {
                 send({ type: 'sources', sources: [] });
@@ -54,7 +54,7 @@ export async function share(paneId: string, interactive: boolean) {
             }
             writing = true;
             try {
-              await sendInput(pane.id, message.text, message.enter);
+              await sendInput(pane, message.text, message.enter);
               send({ type: 'result', requestId: message.requestId, ok: true });
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: (error as Error).message });
