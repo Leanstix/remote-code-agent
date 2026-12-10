@@ -15,6 +15,7 @@ export function windowsApi() {
   return {
     point, rect,
     isWindow: fn('bool __stdcall IsWindow(void *)'),
+    minimized: fn('bool __stdcall IsIconic(void *)'),
     pid: fn('uint32_t __stdcall GetWindowThreadProcessId(void *, _Out_ uint32_t *)'),
     foreground: fn('void * __stdcall GetForegroundWindow()'),
     setForeground: fn('bool __stdcall SetForegroundWindow(void *)'),

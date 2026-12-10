@@ -87,6 +87,14 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
     });
     console.log('Native application events', JSON.stringify(await page.evaluate(() => window.nativeEvents)));
     await page.screenshot({ path: `test-results/${process.platform}-final.png` });
+    await t.test('focusing a maximized Windows window preserves its size', { skip: process.platform !== 'win32' }, async () => {
+      await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].maximize());
+      await setTimeout(150);
+      const before = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds());
+      const controls = await windowControls(window.id);
+      await controls.input({ type: 'key', key: 'Escape' });
+      assert.deepEqual(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds()), before);
+    });
     await t.test('input stops when the selected window closes', async () => {
       const controls = await windowControls(window.id);
       await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());

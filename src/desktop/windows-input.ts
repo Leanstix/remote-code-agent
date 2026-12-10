@@ -33,7 +33,8 @@ export async function windowsInput(sourceId: string) {
   return nativeControls({
     bounds, focused,
     async focus() {
-      bounds(); api.show(handle, 9);
+      bounds();
+      if (api.minimized(handle)) throw new Error('Restore the selected application window before sending input');
       if (api.foreground() === handle) return;
       if (!api.setForeground(handle)) {
         const thread = api.thread();
