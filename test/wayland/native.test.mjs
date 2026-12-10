@@ -13,7 +13,7 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
  try {
   const page=await app.firstWindow();
   await page.getByRole('button',{name:'Answer question'}).waitFor();
-  worker=desktopWorker('capture','portal:window',{interactive:true});
+  worker=desktopWorker('capture','portal:window',{interactive:process.env.REMOTE_CODE_TEST_DESKTOP !== 'kde'});
   let frame;
   for(let i=0;i<180;i++){ frame=worker.read().frame; if(frame) break; await setTimeout(500); }
   assert.ok(frame,'A selected Wayland window must produce an image');
