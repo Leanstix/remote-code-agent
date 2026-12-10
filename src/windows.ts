@@ -41,7 +41,7 @@ export async function shareWindow(windowId: string, interactive = false) {
       },
       async input(message) {
         if (!controls) throw new Error('This window is shared for viewing');
-        if (message.type === 'pointer') {
+        if (['pointer', 'scroll', 'drag'].includes(message.type)) {
           const frame = frames.get(message.frameId!);
           const current = worker.read().frame;
           if (!frame || Date.now() - frame.at > 5000 || frame.width !== current?.width || frame.height !== current?.height) {

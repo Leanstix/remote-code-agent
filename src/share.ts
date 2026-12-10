@@ -68,7 +68,7 @@ export async function shareSource(source: SharedSource) {
                 stop.abort();
               } finally { reading = false; }
             }, 1000);
-          } else if (['input', 'key', 'pointer'].includes(message.type)) {
+          } else if (['input', 'key', 'pointer', 'scroll', 'drag'].includes(message.type)) {
             if (!source.info.interactive || message.sourceId !== source.info.id || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
               return;
