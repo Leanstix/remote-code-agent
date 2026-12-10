@@ -33,7 +33,10 @@ export function nativeControls(driver: NativeDriver): DesktopControls {
       }
       if (message.type === 'scroll') {
         const steps = scrollSteps(message);
-        driver.scroll(point({ x: message.x!, y: message.y! }), steps.deltaX, steps.deltaY);
+        const target = point({ x: message.x!, y: message.y! });
+        driver.move(target);
+        await setTimeout(20);
+        driver.scroll(target, steps.deltaX, steps.deltaY);
         return;
       }
       if (message.type === 'drag') {

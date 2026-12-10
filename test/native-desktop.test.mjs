@@ -19,6 +19,8 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
   try {
     const page = await application.firstWindow();
     await page.getByRole('button', { name: 'Answer question' }).waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await setTimeout(250);
     const window = await application.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0];
       return { id: window.getMediaSourceId(), bounds: window.getBounds(), content: window.getContentBounds() };
@@ -43,21 +45,23 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       const selected = inventory.find(source => source.id.split(':')[1] === window.id.split(':')[1]);
       assert.ok(selected, 'The selected native window must appear in the capture inventory');
       worker = desktopWorker('capture', selected.id);
-      let frame;
+      let frame, contrast = 0;
       for (let attempt = 0; attempt < 100; attempt++) {
         frame = worker.read().frame;
-        if (frame) break;
+        if (frame) {
+          const decoded = jpeg.decode(Buffer.from(frame.jpeg, 'base64'));
+          let low = 255, high = 0;
+          for (let index = 0; index < decoded.data.length; index += 4) {
+            low = Math.min(low, decoded.data[index]); high = Math.max(high, decoded.data[index]);
+          }
+          contrast = high - low;
+          if (contrast > 100) break;
+        }
         await setTimeout(100);
       }
       assert.ok(frame, 'A real native application image is required');
-      const encoded = Buffer.from(frame.jpeg, 'base64');
-      const decoded = jpeg.decode(encoded);
-      let low = 255, high = 0;
-      for (let index = 0; index < decoded.data.length; index += 4) {
-        low = Math.min(low, decoded.data[index]); high = Math.max(high, decoded.data[index]);
-      }
-      assert.ok(high - low > 100, 'The captured application must contain visible content');
-      await writeFile(`test-results/${process.platform}-captured.jpg`, encoded);
+      await writeFile(`test-results/${process.platform}-captured.jpg`, Buffer.from(frame.jpeg, 'base64'));
+      assert.ok(contrast > 100, 'The captured application must contain visible content');
     });
     await t.test('click, Unicode multiline text, shortcuts, scroll, and drag', async () => {
       const controls = await windowControls(window.id);

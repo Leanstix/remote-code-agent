@@ -50,7 +50,8 @@ export async function x11Input(sourceId: string) {
     async function move(x: number, y: number) {
       const geometry = windowGeometry(await command('xwininfo', ['-id', id!, '-all']));
       const point = pixelPoint(x, y, geometry.width, geometry.height);
-      await command('xdotool', ['mousemove', '--window', id!, String(point.x), String(point.y)]);
+      await command('xdotool', ['mousemove', '--sync', '--window', id!, String(point.x), String(point.y)]);
+      await setTimeout(25);
       const location = await command('xdotool', ['getmouselocation', '--shell']);
       const pointer = Object.fromEntries(location.split('\n').map(line => line.split('=')));
       const hit = Number(pointer.WINDOW);
