@@ -14,13 +14,13 @@ try {
   if (positionals[0] === 'pair' && values.server) await pair(values.server);
   else if (positionals[0] === 'panes') console.table(await listPanes());
   else if (positionals[0] === 'windows') console.table(await listWindows());
-  else if (positionals[0] === 'share' && values.window) await shareWindow(values.window);
+  else if (positionals[0] === 'share' && values.window) await shareWindow(values.window, values.interactive);
   else if (positionals[0] === 'share' && values.pane) await share(values.pane, values.interactive);
   else {
     console.log('remote-code pair --server https://your-server.example');
     console.log('remote-code panes');
     console.log('remote-code windows');
-    console.log('remote-code share --window window:123:0');
+    console.log('remote-code share --window window:123:0 [--interactive]');
     console.log('remote-code share --pane %0 [--interactive]');
     if (positionals.length && !values.help) process.exitCode = 1;
   }
