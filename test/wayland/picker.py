@@ -5,12 +5,13 @@ selected = False
 
 def visit(item, depth=0, portal=False):
     global selected
-    if item is None or depth > 14:
+    if item is None or depth > 35:
         return
     try:
         name, role = item.name or '', item.getRoleName()
         portal = portal or ('portal' in name.lower()) or name == 'gnome-shell'
-        print(' ' * depth, role, repr(name), flush=True)
+        if name or role in ('frame', 'dialog', 'push button', 'toggle button', 'radio button', 'list item'):
+            print(' ' * depth, role, repr(name), flush=True)
         if portal and name == 'Remote Code native controls' and role != 'frame':
             action = item.queryAction()
             if action.nActions:
@@ -30,5 +31,7 @@ def visit(item, depth=0, portal=False):
         pass
 
 for attempt in range(60):
-    visit(pyatspi.Registry.getDesktop(0))
+    for app in pyatspi.Registry.getDesktop(0):
+        if app is not None and 'portal' in (app.name or '').lower():
+            visit(app)
     time.sleep(1)
