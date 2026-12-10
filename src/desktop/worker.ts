@@ -14,7 +14,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string) {
   catch { throw new Error('Install the desktop runtime with npm exec install-electron'); }
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(executable, [fileURLToPath(new URL('./main.js', import.meta.url)), mode, windowId ?? ''], {
+  const child = spawn(executable, [fileURLToPath(new URL('../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? ''], {
     stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true,
   });
   const lines = createInterface({ input: child.stdout });
