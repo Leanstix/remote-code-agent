@@ -2,17 +2,37 @@ import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, serverUrl } from './config.js';
 import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
+import type { SharedSource, SourceInput } from './source.js';
 
 export async function share(paneId: string, interactive: boolean) {
-  const config = await loadConfig();
   const pane = await selectPane(paneId);
   const sourceId = randomUUID();
+  let previous = '';
+  await shareSource({
+    info: { id: sourceId, name: `${pane.session}: ${pane.title}`, kind: 'terminal', interactive },
+    async capture() {
+      const text = await capturePane(pane);
+      if (text === previous) return;
+      previous = text;
+      return { type: 'screen', sourceId, text };
+    },
+    async input(message) {
+      if (message.type === 'key') await sendKey(pane, message.key!);
+      else if (message.type === 'input') await sendInput(pane, message.text!, message.enter!);
+      else throw new Error('This source accepts terminal input');
+    },
+    async close() {},
+  });
+}
+
+export async function shareSource(source: SharedSource) {
+  const config = await loadConfig();
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
   const stop = new AbortController();
   const shutdown = () => stop.abort();
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
-  console.log(`Sharing ${pane.session} ${pane.id} (${interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
+  console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
   try {
     while (!stop.signal.aborted) {
       const socket = new WebSocket(url);
@@ -22,7 +42,6 @@ export async function share(paneId: string, interactive: boolean) {
       let timer: ReturnType<typeof setInterval> | undefined;
       let reading = false;
       let writing = false;
-      let previous = '';
       let revoked = false;
       const closeOnStop = () => socket.close();
       stop.signal.addEventListener('abort', closeOnStop, { once: true });
@@ -33,29 +52,27 @@ export async function share(paneId: string, interactive: boolean) {
           const message = JSON.parse(String(event.data));
           if (message.type === 'ready') {
             console.log('Connected to relay.');
-            send({ type: 'sources', sources: [{ id: sourceId, name: `${pane.session}: ${pane.title}`,
-              kind: 'terminal', interactive }] });
+            send({ type: 'sources', sources: [source.info] });
             timer = setInterval(async () => {
               if (reading) return;
               reading = true;
               try {
-                const text = await capturePane(pane);
-                if (text !== previous) { send({ type: 'screen', sourceId, text }); previous = text; }
-              } catch {
+                const frame = await source.capture();
+                if (frame && socket.bufferedAmount < 256_000) send(frame);
+              } catch (error) {
                 send({ type: 'sources', sources: [] });
-                console.error('The selected pane closed. Sharing stopped.');
+                console.error(`Sharing stopped. ${(error as Error).message}`);
                 stop.abort();
               } finally { reading = false; }
             }, 1000);
-          } else if (message.type === 'input' || message.type === 'key') {
-            if (!interactive || message.sourceId !== sourceId || writing) {
+          } else if (['input', 'key', 'pointer'].includes(message.type)) {
+            if (!source.info.interactive || message.sourceId !== source.info.id || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
               return;
             }
             writing = true;
             try {
-              if (message.type === 'key') await sendKey(pane, message.key);
-              else await sendInput(pane, message.text, message.enter);
+              await source.input(message as SourceInput);
               send({ type: 'result', requestId: message.requestId, ok: true });
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: (error as Error).message });
@@ -76,6 +93,7 @@ export async function share(paneId: string, interactive: boolean) {
       }
     }
   } finally {
+    await source.close();
     process.removeListener('SIGINT', shutdown);
     process.removeListener('SIGTERM', shutdown);
   }
