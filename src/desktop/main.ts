@@ -31,13 +31,20 @@ async function run() {
       }, 750);
       parentCheck.unref();
       let frameId = 0;
+      const captureWindows = process.platform === 'win32'
+        ? (await import('./windows-capture.js')).windowsCapture(windowId) : undefined;
       while (!stopped) {
-        const available = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1440, height: 1000 } });
-        const selected = available.find(source => source.id === windowId);
-        if (!selected) throw new Error('The selected application window closed. Select a window again to share it.');
-        if (selected.thumbnail.isEmpty()) throw new Error('The selected window is unavailable. Restore the window and check screen-capture permissions.');
-        const { width, height } = selected.thumbnail.getSize();
-        const jpeg = selected.thumbnail.toJPEG(70).toString('base64');
+        let image;
+        if (captureWindows) image = await captureWindows();
+        else {
+          const available = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 1440, height: 1000 } });
+          const selected = available.find(source => source.id === windowId);
+          if (!selected) throw new Error('The selected application window closed. Select a window again to share it.');
+          image = selected.thumbnail;
+        }
+        if (image.isEmpty()) throw new Error('The selected window is unavailable. Restore it and check capture permissions.');
+        const { width, height } = image.getSize();
+        const jpeg = image.toJPEG(70).toString('base64');
         if (jpeg.length > 1_000_000) throw new Error('Window frame exceeds the supported image size');
         emit({ type: 'frame', frameId: ++frameId, width, height, jpeg });
         await setTimeout(750);

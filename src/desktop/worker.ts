@@ -40,6 +40,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   let diagnostics = '';
   let failure: Error | undefined;
   let latest: WindowFrame | undefined;
+  let latestAt = 0;
   let windows: WindowInfo[] | undefined;
   const pending = new Map<string, { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   function fail(error: Error) {
@@ -53,7 +54,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
     try {
       const message: DesktopMessage = JSON.parse(line.slice('REMOTE_CODE:'.length));
       if (message.type === 'error') fail(new Error(message.error));
-      if (message.type === 'frame') latest = message;
+      if (message.type === 'frame') { latest = message; latestAt = Date.now(); }
       if (message.type === 'windows') windows = message.windows;
       if (message.type === 'result') {
         const request = pending.get(message.requestId);
@@ -70,7 +71,11 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
     if (!windows && !failure) fail(new Error(`Desktop helper stopped (${code}). ${diagnostics}`));
   });
   return {
-    read() { if (failure) throw failure; return { windows, frame: latest }; },
+    read() {
+      if (!portal && latestAt && Date.now() - latestAt > 10_000) fail(new Error('The selected application stopped responding to capture'));
+      if (failure) throw failure;
+      return { windows, frame: latest };
+    },
     input(input: SourceInput) {
       if (failure) return Promise.reject(failure);
       const requestId = randomUUID();
