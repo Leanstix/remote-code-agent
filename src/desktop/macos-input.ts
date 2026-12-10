@@ -104,6 +104,7 @@ export async function macosInput(sourceId: string) {
     text(text) {
       for (const character of text) {
         focused();
+        if (character === '\n') { this.key('Enter', ['Shift']); continue; }
         const bytes = Buffer.from(character, 'utf16le');
         const event = api.keyboard(null, 0, true) as bigint;
         api.unicode(event, bytes.length / 2, bytes); post(event);

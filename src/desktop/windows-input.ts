@@ -77,6 +77,7 @@ export async function windowsInput(sourceId: string) {
     text(text) {
       for (let index = 0; index < text.length; index++) {
         focused();
+        if (text[index] === '\n') { this.key('Enter', ['Shift']); continue; }
         api.sendKeyboard(0, text.charCodeAt(index), 4);
         api.sendKeyboard(0, text.charCodeAt(index), 6);
       }
