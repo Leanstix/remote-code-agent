@@ -99,7 +99,7 @@ export async function macosInput(sourceId: string) {
       const mask = modifiers.reduce((value, name) => value | flags[name], 0);
       for (const down of [true, false]) {
         const event = api.keyboard(null, codes[key], down) as bigint;
-        api.flags(event, mask); post(event);
+        api.flags(event, down ? mask : 0); post(event);
       }
     },
     text(text) {
@@ -108,9 +108,9 @@ export async function macosInput(sourceId: string) {
         if (character === '\n') { this.key('Enter', ['Shift']); continue; }
         const bytes = Buffer.from(character, 'utf16le');
         const event = api.keyboard(null, 0, true) as bigint;
-        api.unicode(event, bytes.length / 2, bytes); post(event);
+        api.flags(event, 0); api.unicode(event, bytes.length / 2, bytes); post(event);
         const released = api.keyboard(null, 0, false) as bigint;
-        api.unicode(released, bytes.length / 2, bytes); post(released);
+        api.flags(released, 0); api.unicode(released, bytes.length / 2, bytes); post(released);
       }
     },
   });

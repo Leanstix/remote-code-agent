@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import type { SourceInput } from '../source.js';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export type WindowInfo = { id: string; name: string };
 export type WindowFrame = { type: 'frame'; frameId: number; width: number; height: number; jpeg: string; geometryVersion?: number };
@@ -24,9 +28,10 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   catch { throw new Error('Install the desktop runtime with npm exec install-electron'); }
   const env: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
+  const profile = portal ? undefined : mkdtempSync(join(tmpdir(), 'remote-code-desktop-'));
   const args = portal
     ? ['-u', fileURLToPath(new URL('../../scripts/wayland/main.py', import.meta.url)), ...(options.interactive ? ['--interactive'] : [])]
-    : [fileURLToPath(new URL('../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? ''];
+    : [fileURLToPath(new URL('../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? '', String(process.pid), profile!];
   const child = spawn(executable, args, {
     stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true,
   });
@@ -61,6 +66,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   });
   child.on('error', fail);
   child.on('close', code => {
+    if (profile) void rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
     if (!windows && !failure) fail(new Error(`Desktop helper stopped (${code}). ${diagnostics}`));
   });
   return {
