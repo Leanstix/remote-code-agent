@@ -4,7 +4,7 @@ export XDG_RUNTIME_DIR="$(mktemp -d)"
 chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=remote-code-test
 export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1 GDK_BACKEND=wayland
-export KWIN_COMPOSE=Q KWIN_DRM_NO_AMS=1 LIBGL_ALWAYS_SOFTWARE=1
+export KWIN_COMPOSE=O2 KWIN_DRM_NO_AMS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software
 mkdir -p test-results
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true; rm -rf "$XDG_RUNTIME_DIR"' EXIT
