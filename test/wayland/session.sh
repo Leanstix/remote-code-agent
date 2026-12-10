@@ -29,6 +29,9 @@ else
   kwin_wayland --virtual --socket "$WAYLAND_DISPLAY" --width 1280 --height 1000 --no-lockscreen >test-results/compositor.log 2>&1 & pids+=($!)
 fi
 for attempt in {1..100}; do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep .1; done
+if [[ "$XDG_CURRENT_DESKTOP" == GNOME ]]; then
+  gdbus wait --session --timeout 30 org.remote_code.TestPicker
+fi
 pipewire >test-results/pipewire.log 2>&1 & pids+=($!)
 wireplumber >test-results/wireplumber.log 2>&1 & pids+=($!)
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR QT_LINUX_ACCESSIBILITY_ALWAYS_ON QT_ACCESSIBILITY GDK_BACKEND
