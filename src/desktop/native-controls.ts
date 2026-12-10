@@ -39,9 +39,11 @@ export function nativeControls(driver: NativeDriver): DesktopControls {
       if (message.type === 'drag') {
         const path = dragPoints(message);
         driver.move(point(path.points[0]));
+        await setTimeout(20);
         const button = message.button ?? 'left';
         try {
           driver.button(button, true);
+          await setTimeout(20);
           for (const value of path.points.slice(1)) {
             await setTimeout(path.delay);
             driver.focused();
@@ -51,6 +53,7 @@ export function nativeControls(driver: NativeDriver): DesktopControls {
             }
             driver.move(point(value), true);
           }
+          await setTimeout(20);
         } finally { driver.button(button, false); }
         return;
       }

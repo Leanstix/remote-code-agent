@@ -39,7 +39,7 @@ export function macosApi() {
     raise(object: bigint) { return withString('AXRaise', key => action(object, key)); },
     trueValue: koffi.decode(cf.symbol('kCFBooleanTrue'), 'void *') as bigint,
     mouse: cg.func('CGEventCreateMouseEvent', 'void *', ['void *', 'uint32_t', point, 'uint32_t']),
-    scroll: cg.func('void *CGEventCreateScrollWheelEvent(void *, uint32_t, uint32_t, ...)'),
+    scroll: cg.func('void *CGEventCreateScrollWheelEvent(void *, uint32_t, uint32_t, int32_t, ...)'),
     location: cg.func('CGEventSetLocation', 'void', ['void *', point]),
     keyboard: cg.func('void *CGEventCreateKeyboardEvent(void *, uint16_t, bool)'),
     unicode: cg.func('void CGEventKeyboardSetUnicodeString(void *, long, const uint16_t *)'),

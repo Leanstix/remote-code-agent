@@ -95,7 +95,7 @@ export async function macosInput(sourceId: string) {
       focused(); position = point;
       const move = api.mouse(null, 5, point, 0) as bigint;
       api.flags(move, 0); post(move);
-      const event = api.scroll(null, 1, 2, 'int', -deltaY, 'int', -deltaX) as bigint;
+      const event = api.scroll(null, 1, 2, -deltaY, 'int', -deltaX) as bigint;
       api.flags(event, 0); api.location(event, point); post(event);
     },
     key(key, modifiers) {
