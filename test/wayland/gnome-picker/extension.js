@@ -19,14 +19,14 @@ export default class PickerTest extends Extension {
     if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) throw new Error('Point leaves the picker');
     Main.overview.hide();
     Main.activateWindow(window);
-    console.log('Native picker click', JSON.stringify({x, y, bounds}));
+    console.log('Native picker click', JSON.stringify({x, y, windowX:bounds.x, windowY:bounds.y, width:bounds.width, height:bounds.height}));
     this.pointer.notify_absolute_motion(GLib.get_monotonic_time(), bounds.x + x, bounds.y + y);
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
       this.pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
       return GLib.SOURCE_REMOVE;
     });
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
-      const path = GLib.build_filenamev([GLib.get_current_dir(), 'test-results', 'picker-native.png']);
+      const path = GLib.build_filenamev([GLib.getenv('REMOTE_CODE_TEST_RESULTS'), 'picker-native.png']);
       const stream = Gio.File.new_for_path(path).replace(null, false, Gio.FileCreateFlags.REPLACE_DESTINATION, null);
       const shot = new Shell.Screenshot();
       shot.screenshot_area(bounds.x, bounds.y, bounds.width, bounds.height, stream, (object, result) => {

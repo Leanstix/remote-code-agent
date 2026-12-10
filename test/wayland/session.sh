@@ -6,6 +6,7 @@ export XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=remote-code-test
 export QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 QT_ACCESSIBILITY=1 GDK_BACKEND=wayland
 export KWIN_COMPOSE=O2 KWIN_DRM_NO_AMS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software
 mkdir -p test-results
+export REMOTE_CODE_TEST_RESULTS="$PWD/test-results"
 pids=()
 cleanup() {
   result=$?
