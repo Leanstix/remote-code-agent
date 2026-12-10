@@ -14,6 +14,7 @@ export type SourceInput = {
   x?: number;
   y?: number;
   frameId?: number;
+  button?: 'left' | 'right';
 };
 
 export type SharedSource = {
