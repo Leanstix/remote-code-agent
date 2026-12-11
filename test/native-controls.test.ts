@@ -70,3 +70,25 @@ test('DESKTOP-DRAG invalid paths are rejected before any mouse-down',async()=>{
  const f=fixture();await assert.rejects(f.controls.input({type:'drag',points:[{x:0,y:0},{x:2,y:1}]}));
  assert.deepEqual(f.events,[['focus']]);
 });
+
+test('DESKTOP-ORDER awaits asynchronous text completion before Enter and acknowledgment',async()=>{
+ const f=fixture();let release!:()=>void;let settled=false;
+ f.driver.text=async value=>{f.events.push(['text-start',value]);await new Promise<void>(resolve=>{release=resolve;});f.events.push(['text-done']);};
+ const operation=f.controls.input({type:'input',text:'answer',enter:true}).then(()=>{settled=true;});
+ await new Promise<void>(resolve=>setImmediate(resolve));assert.ok(release);assert.equal(settled,false);assert.equal(f.events.some(e=>e[0]==='key'),false);
+ release();await operation;assert.deepEqual(f.events.slice(1),[['text-start','answer'],['text-done'],['key','Enter',[]]]);
+});
+test('DESKTOP-ORDER an asynchronous text failure cannot send Enter or acknowledge success',async()=>{
+ const f=fixture();f.driver.text=async()=>{await Promise.resolve();throw Error('Native text queue failed');};
+ await assert.rejects(f.controls.input({type:'input',text:'answer',enter:true}),/Native text queue failed/);assert.equal(f.events.some(e=>e[0]==='key'),false);
+});
+test('DESKTOP-ORDER focus is rechecked after delayed text completes',async()=>{
+ const f=fixture();f.driver.text=async()=>{await Promise.resolve();f.loseFocus();};
+ await assert.rejects(f.controls.input({type:'input',text:'answer',enter:true}),/Focus lost/);assert.equal(f.events.some(e=>e[0]==='key'),false);
+});
+test('DESKTOP-ORDER keyboard completion is awaited before returning an acknowledgment',async()=>{
+ const f=fixture();let release!:()=>void;let settled=false;
+ f.driver.key=async()=>{await new Promise<void>(resolve=>{release=resolve;});};
+ const operation=f.controls.input({type:'key',key:'A',modifiers:['Primary']}).then(()=>{settled=true;});
+ await new Promise<void>(resolve=>setImmediate(resolve));assert.ok(release);assert.equal(settled,false);release();await operation;assert.equal(settled,true);
+});

@@ -9,8 +9,8 @@ export type NativeDriver = {
   move(point: Point, dragging?: boolean): void;
   button(button: 'left' | 'right', down: boolean): void;
   scroll(point: Point, deltaX: number, deltaY: number): void;
-  key(key: string, modifiers: string[]): void;
-  text(value: string): void;
+  key(key: string, modifiers: string[]): void | Promise<void>;
+  text(value: string): void | Promise<void>;
 };
 
 export function nativeControls(driver: NativeDriver): DesktopControls {
@@ -63,10 +63,10 @@ export function nativeControls(driver: NativeDriver): DesktopControls {
       driver.focused();
       if (message.type === 'key') {
         const value = shortcut(message);
-        driver.key(value.key, value.modifiers);
+        await driver.key(value.key, value.modifiers);
       } else {
-        driver.text(textInput(message));
-        if (message.enter) { driver.focused(); driver.key('Enter', []); }
+        await driver.text(textInput(message));
+        if (message.enter) { driver.focused(); await driver.key('Enter', []); }
       }
     },
   };

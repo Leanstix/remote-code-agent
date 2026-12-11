@@ -82,7 +82,8 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       }
       await controls.input({ type: 'key', key: 'A', modifiers: ['Primary'] });
       await controls.input({ type: 'input', text: 'Replaced by shortcut', enter: false });
-      await page.waitForFunction(() => document.querySelector('#text').value === 'Replaced by shortcut');
+      try { await page.waitForFunction(() => document.querySelector('#text').value === 'Replaced by shortcut'); }
+      catch (error) { console.log('Replacement state', JSON.stringify(await page.locator('#text').evaluate(field => ({value:field.value,start:field.selectionStart,end:field.selectionEnd})))); throw error; }
       await controls.input({ type: 'scroll', ...await point('#scroll'), deltaY: 3, deltaX: 0 });
       await page.waitForFunction(() => document.querySelector('#scroll').scrollTop > 0);
       await controls.input({ type: 'scroll', ...await point('#scroll'), deltaY: 0, deltaX: 3 });

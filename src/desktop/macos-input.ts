@@ -99,22 +99,25 @@ export async function macosInput(sourceId: string) {
       const event = api.scroll(null, 1, 2, -deltaY, 'int', -deltaX) as bigint;
       api.flags(event, 0); api.location(event, point); post(event);
     },
-    key(key, modifiers) {
+    async key(key, modifiers) {
       const mask = modifiers.reduce((value, name) => value | flags[name], 0);
       for (const down of [true, false]) {
         const event = api.keyboard(null, codes[key], down) as bigint;
         api.flags(event, down ? mask : 0); post(event);
       }
+      // Cocoa key equivalents can update selection after the event is queued.
+      await setTimeout(50);
     },
-    text(text) {
+    async text(text) {
       for (const character of text) {
         focused();
-        if (character === '\n') { this.key('Enter', ['Shift']); continue; }
+        if (character === '\n') { await this.key('Enter', ['Shift']); continue; }
         const bytes = Buffer.from(character, 'utf16le');
         const event = api.keyboard(null, 0, true) as bigint;
         api.flags(event, 0); api.unicode(event, bytes.length / 2, bytes); post(event);
         const released = api.keyboard(null, 0, false) as bigint;
         api.flags(released, 0); api.unicode(released, bytes.length / 2, bytes); post(released);
+        await setTimeout(2);
       }
     },
   });
