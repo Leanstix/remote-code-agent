@@ -45,6 +45,7 @@ jobs:
           PYTHONPYCACHEPREFIX=/tmp/remote-code-pycache /usr/bin/python3 -m py_compile scripts/wayland/*.py
       - name: Exercise a native Wayland desktop
         run: |
+          set -o pipefail
           mkdir -p test-results
           dbus-run-session -- bash test/wayland/session.sh 2>&1 | tee test-results/session.log
       - uses: actions/upload-artifact@v4
