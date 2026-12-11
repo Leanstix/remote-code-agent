@@ -44,6 +44,7 @@ export async function shareSource(source: SharedSource) {
       let reading = false;
       let writing = false;
       let revoked = false;
+      let ready = false;
       const closeOnStop = () => socket.close();
       stop.signal.addEventListener('abort', closeOnStop, { once: true });
       socket.addEventListener('open', () => send({ type: 'auth', role: 'agent', token: config.token }));
@@ -52,6 +53,8 @@ export async function shareSource(source: SharedSource) {
         try {
           const message = JSON.parse(String(event.data));
           if (message.type === 'ready') {
+            if (ready) { socket.close(); return; }
+            ready = true;
             console.log('Connected to relay.');
             send({ type: 'sources', sources: [source.info] });
             if (latest) send(latest);
@@ -69,7 +72,7 @@ export async function shareSource(source: SharedSource) {
               } finally { reading = false; }
             }, 1000);
           } else if (['input', 'key', 'pointer', 'scroll', 'drag'].includes(message.type)) {
-            if (!source.info.interactive || message.sourceId !== source.info.id || writing) {
+            if (!ready || stop.signal.aborted || !source.info.interactive || message.sourceId !== source.info.id || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
               return;
             }
@@ -78,7 +81,7 @@ export async function shareSource(source: SharedSource) {
               await source.input(message as SourceInput);
               send({ type: 'result', requestId: message.requestId, ok: true });
             } catch (error) {
-              send({ type: 'result', requestId: message.requestId, ok: false, error: (error as Error).message });
+              send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) });
             } finally { writing = false; }
           }
         } catch { socket.close(); }
@@ -96,8 +99,10 @@ export async function shareSource(source: SharedSource) {
       }
     }
   } finally {
-    await source.close();
-    process.removeListener('SIGINT', shutdown);
-    process.removeListener('SIGTERM', shutdown);
+    try { await source.close(); }
+    finally {
+      process.removeListener('SIGINT', shutdown);
+      process.removeListener('SIGTERM', shutdown);
+    }
   }
 }
