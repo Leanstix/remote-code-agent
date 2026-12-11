@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool x11-utils tmux
+        run: sudo apt-get update && sudo apt-get install -y xvfb openbox xdotool xclip x11-utils tmux
       - uses: actions/setup-node@v4
         with:
           node-version: 24

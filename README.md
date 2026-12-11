@@ -33,7 +33,7 @@ remote-code share --window window:123:0
 
 Replace the example ID with the exact ID printed by `windows`. Select the source in the web or Android client signed in to the same account. The selected window is captured through the platform adapter and relayed as bounded JPEG images. The current image fits within 1440 by 1000 pixels. Clients can zoom and pan.
 
-Windows uses native mouse, keyboard, and window capture APIs. macOS uses native input APIs and requires Accessibility permission for the terminal running the CLI, plus Screen Recording permission for capture. Linux X11 requires `xdotool` and `x11-utils`.
+Windows uses native mouse, keyboard, and window capture APIs. macOS uses native input APIs and requires Accessibility permission for the terminal running the CLI, plus Screen Recording permission for capture. Linux X11 requires `xdotool`, `xclip`, and `x11-utils`.
 
 ```sh
 remote-code share --window window:123:0 --interactive
@@ -72,6 +72,8 @@ remote-code share --window portal:window --interactive
 ```
 
 The helper requires the system Python with PyGObject, GStreamer introspection, PipeWire's GStreamer plugin, JPEG/video conversion plugins, PipeWire/WirePlumber, and a desktop portal backend implementing ScreenCast and RemoteDesktop. On Ubuntu these include `python3-gi`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire`, and `gstreamer1.0-plugins-good`. `REMOTE_CODE_PYTHON` can select a different Python interpreter with those system bindings.
+
+X11 text input pastes through `xclip`, replacing the workstation clipboard contents.
 
 Wayland text input requires the Clipboard portal permission. Sending text places it in the workstation clipboard and pastes it into the focused application field.
 

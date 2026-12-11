@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { setTimeout } from 'node:timers/promises';
 import { _electron } from 'playwright';
 import jpeg from 'jpeg-js';
+import {verifySharedWindowFrames} from './support/native-share.mjs';
 import { desktopWorker } from '../dist/desktop/worker.js';
 import { windowControls } from '../dist/desktop/controls.js';
 import { listWindows } from '../dist/windows.js';
@@ -14,7 +15,7 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
   const require = createRequire(import.meta.url);
   const application = await _electron.launch({ executablePath: require('electron'),
     args: [fileURLToPath(new URL('./fixtures/native-app.cjs', import.meta.url))] });
-  let worker;
+  let worker, captureId;
   await mkdir('test-results', { recursive: true });
   try {
     const page = await application.firstWindow();
@@ -44,6 +45,7 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       console.log('Capture inventory', JSON.stringify({ selected: window.id, windows: inventory }));
       const selected = inventory.find(source => source.id.split(':')[1] === window.id.split(':')[1]);
       assert.ok(selected, 'The selected native window must appear in the capture inventory');
+      captureId = selected.id;
       worker = desktopWorker('capture', selected.id);
       let frame, contrast = 0;
       for (let attempt = 0; attempt < 100; attempt++) {
@@ -68,10 +70,16 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       await controls.input({ type: 'pointer', ...await point('#answer'), button: 'left' });
       await page.getByRole('button', { name: 'Answered', exact: true }).waitFor();
       await controls.input({ type: 'pointer', ...await point('#text'), button: 'left' });
-      const text = 'First line\nSecond line with Unicode café 😀';
+      const text = 'First line\nSecond line with Unicode café 😀 漢字';
       await controls.input({ type: 'input', text, enter: false });
       try { await page.waitForFunction(text => document.querySelector('#text').value === text, text); }
       catch (error) { console.log('Native text result', JSON.stringify(await page.locator('#text').inputValue())); throw error; }
+      // Exercise repeated mappings/pastes in the same display session.
+      for (const value of ['é😀漢字', 'Second café 😀']) {
+        await controls.input({ type: 'key', key: 'A', modifiers: ['Primary'] });
+        await controls.input({ type: 'input', text: value, enter: false });
+        await page.waitForFunction(value => document.querySelector('#text').value === value, value);
+      }
       await controls.input({ type: 'key', key: 'A', modifiers: ['Primary'] });
       await controls.input({ type: 'input', text: 'Replaced by shortcut', enter: false });
       await page.waitForFunction(() => document.querySelector('#text').value === 'Replaced by shortcut');
@@ -84,6 +92,10 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       await controls.input({ type: 'drag', points: [await point('#drag'), await point('#drop')], durationMs: 600 });
       await page.getByText('Dropped', { exact: true }).waitFor();
       await page.screenshot({ path: `test-results/${process.platform}-native.png` });
+    });
+    await t.test('shared-window relay rejects expired, resized, and unknown image references', async () => {
+      worker?.close(); worker = undefined;
+      await verifySharedWindowFrames({application,page,window,sourceId:captureId,point});
     });
     console.log('Native application events', JSON.stringify(await page.evaluate(() => window.nativeEvents)));
     await page.screenshot({ path: `test-results/${process.platform}-final.png` });
