@@ -46,7 +46,7 @@ Tap a field before typing. Clients can choose whether to press Enter after typin
 | Linux X11 | Native application capture verified | Clicks, multiline Unicode text, shortcuts, scroll, and drag verified |
 | Windows | Native PrintWindow capture verified | Clicks, multiline Unicode text, shortcuts, scroll, and drag verified |
 | macOS | Electron capture verified | Clicks, multiline Unicode text, shortcuts, scroll, and drag verified |
-| Linux Wayland | ScreenCast portal and PipeWire adapter implemented, native validation ongoing | RemoteDesktop portal adapter implemented, backend compatibility varies |
+| Linux Wayland | GNOME 46 portal and PipeWire capture verified | GNOME 46 clicks, Unicode multiline paste and submission, shortcuts, scrolling, and drag verified |
 
 Run the command from the workstation graphical session. macOS requires Screen Recording permission for the Electron helper. A missing display, closed window, empty capture, or capture-permission error stops sharing with an explanatory message. Restore an unavailable window and start sharing again. Ctrl+C stops sharing and closes the helper. Device revocation closes the relay connection.
 
@@ -81,7 +81,7 @@ Only one application window is requested. A backend returning a monitor is rejec
 
 The `Native desktop` GitHub Actions workflow runs against real Windows, macOS, and isolated X11 desktop applications. It verifies capture content, clicks, multiline Unicode typing, shortcuts, scrolling, and dragging. Screenshots and captured frames are retained as artifacts. Locally, run `REMOTE_CODE_NATIVE_TESTS=1 node --test test/native-desktop.test.mjs` after building with an available desktop session.
 
-The separate `Wayland desktop` workflow provisions isolated GNOME and KDE desktops with PipeWire and native portals. Its picker automation is limited to the test application. Python regression checks run with `python3 -m unittest discover -s test/wayland -p 'test_*.py'`.
+The separate `Wayland desktop` workflow provisions isolated GNOME and KDE desktops with PipeWire and native portals. Its GNOME test verifies real window pixels and application interaction, including Unicode paste followed by Enter submission. Its KDE 5.27 check verifies that an unsupported monitor fallback is rejected before sharing or input. Its picker automation is limited to the test application. Python regression checks run with `python3 -m unittest discover -s test/wayland -p 'test_*.py'`.
 
 ## Share existing work
 
