@@ -104,6 +104,12 @@ Ctrl+C in the sharing agent stops sharing. Revoke the workstation from the websi
 
 The terminal adapter attaches to tmux. Higher-frame-rate video and per-assistant structured controls remain planned. There is no published npm release yet.
 
+## Operational tests
+
+Run `npm run build && npm test`. The suite covers credentials, live relay recovery, native input failure cleanup, and tmux. Native desktop CI additionally verifies Windows, macOS, and X11 application effects and stale-frame rejection.
+
+See the [shared test catalogue and pending device/desktop acceptance cases](https://github.com/Leanstix/remote-code-server/blob/feat/native-desktop-controls/docs/operational-integrity.md). CI runs on pull requests. Preserve individual micro commits.
+
 ## Related repositories
 
 - [remote-code-web](https://github.com/Leanstix/remote-code-web)
