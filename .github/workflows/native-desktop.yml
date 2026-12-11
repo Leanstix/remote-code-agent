@@ -34,6 +34,12 @@ jobs:
       - run: npm test
       - if: runner.os != 'Linux'
         run: node --test test/native-desktop.test.mjs
+      - name: Repeat macOS event ordering regression
+        if: runner.os == 'macOS'
+        run: |
+          for attempt in 1 2; do
+            node --test test/native-desktop.test.mjs
+          done
       - if: runner.os == 'Linux'
         run: xvfb-run -a sh -c 'openbox >/tmp/openbox.log 2>&1 & sleep 1; ELECTRON_DISABLE_SANDBOX=1 node --test test/native-desktop.test.mjs'
       - uses: actions/upload-artifact@v4
