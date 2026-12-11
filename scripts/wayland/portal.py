@@ -93,6 +93,16 @@ class PortalSession:
             GLib.Variant('(oa{sv})', (self.path, {})), None,
             Gio.DBusCallFlags.NONE, 10000, None, None)
         self.fd = descriptors.get(result.unpack()[0])
+        if self.interactive:
+            # Mutter creates a virtual keyboard on its first key press. Give
+            # Wayland clients time to bind that keyboard before accepting input.
+            self.notify('NotifyKeyboardKeysym', '(oa{sv}iu)', 0xffe1, 1)
+            ready = GLib.MainLoop()
+            try:
+                GLib.timeout_add(150, lambda: (ready.quit(), False)[1])
+                ready.run()
+            finally:
+                self.notify('NotifyKeyboardKeysym', '(oa{sv}iu)', 0xffe1, 0)
         return self.fd, self.stream
 
     def notify(self, method, signature, *args, options=None):
