@@ -1,7 +1,7 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout } from 'node:timers/promises';
-import { setTimeout as schedule } from 'node:timers';
+import { writeClipboard } from './clipboard.js';
 import type { SourceInput } from '../source.js';
 import { pixelPoint, shortcut, textInput, dragPoints, scrollSteps } from './input.js';
 export { pixelPoint } from './input.js';
@@ -11,18 +11,6 @@ async function command(program: string, args: string[], timeout = 5000) {
   try { return (await execute(program, args, { timeout, maxBuffer: 32_768,
     env: { ...process.env, LC_ALL: 'C.UTF-8' } })).stdout.trim(); }
   catch (error) { throw new Error(`Window input failed. Check that ${program} is installed and the selected X11 window is available.`, { cause: error }); }
-}
-
-// Clipboard paste avoids transient XKB mappings that can drop non-ASCII characters.
-async function copyText(text: string) {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn('xclip', ['-selection', 'clipboard', '-in'], { stdio: ['pipe', 'ignore', 'ignore'] });
-    const timer = schedule(() => child.kill(), 5000);
-    child.stdin.on('error', () => {});
-    child.on('error', error => { clearTimeout(timer); reject(new Error('Install xclip to paste text into X11 applications', { cause: error })); });
-    child.on('exit', code => { clearTimeout(timer); if (code === 0) resolve(); else reject(new Error('X11 clipboard access failed. Check xclip and the graphical session.')); });
-    child.stdin.end(text);
-  });
 }
 
 export function windowGeometry(info: string) {
@@ -117,7 +105,7 @@ export async function x11Input(sourceId: string) {
       await focused();
       if (index) await command('xdotool', ['key', '--clearmodifiers', 'shift+Return']);
       if (lines[index]) {
-        await copyText(lines[index]);
+        await writeClipboard('xclip', ['-selection', 'clipboard', '-in'], lines[index]);
         await focused();
         await command('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
         await setTimeout(50);

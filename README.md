@@ -39,7 +39,7 @@ Windows uses native mouse, keyboard, and window capture APIs. macOS uses native 
 remote-code share --window window:123:0 --interactive
 ```
 
-Tap a field before typing. Clients can choose whether to press Enter after typing. Right-click is available through a browser context click or Android long-press. Input brings the chosen window to the foreground. Focus or pointer interference can cause an operation to fail. Clicks, scrolling, and dragging referring to expired images or changed window geometry are rejected. Use the browser wheel or Android scroll buttons to scroll inside the application. Browser dragging and Android **Drag in app** perform bounded drag gestures. Keyboard shortcuts support function keys, navigation/editing keys, letters, digits, and Control/Alt/Shift/Command/Windows combinations. The primary modifier resolves to Command on macOS and Control elsewhere. Native keyboard adapters use Shift+Enter between lines, with optional final Enter. Wayland pastes literal multiline text through the approved clipboard portal. Applications determine how to handle those keys.
+Tap a field before typing. Clients can choose whether to press Enter after typing. Right-click is available through a browser context click or Android long-press. Input brings the chosen window to the foreground. Focus or pointer interference can cause an operation to fail. Clicks, scrolling, and dragging referring to expired images or changed window geometry are rejected. Use the browser wheel or Android scroll buttons to scroll inside the application. Browser dragging and Android **Drag in app** perform bounded drag gestures. Keyboard shortcuts support function keys, navigation/editing keys, letters, digits, and Control/Alt/Shift/Command/Windows combinations. The primary modifier resolves to Command on macOS and Control elsewhere. Windows and X11 insert Shift+Enter between lines, with optional final Enter. macOS pastes literal multiline text using its built-in pbcopy clipboard utility. Wayland pastes literal multiline text through the approved clipboard portal. Applications determine how to handle those keys.
 
 | Platform | Window viewing | Window input |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ remote-code share --window portal:window --interactive
 
 The helper requires the system Python with PyGObject, GStreamer introspection, PipeWire's GStreamer plugin, JPEG/video conversion plugins, PipeWire/WirePlumber, and a desktop portal backend implementing ScreenCast and RemoteDesktop. On Ubuntu these include `python3-gi`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire`, and `gstreamer1.0-plugins-good`. `REMOTE_CODE_PYTHON` can select a different Python interpreter with those system bindings.
 
-X11 text input pastes through `xclip`, replacing the workstation clipboard contents.
+macOS and X11 text input pastes through `pbcopy` and `xclip` respectively, replacing workstation clipboard contents. Clipboard paste preserves literal Unicode without OS typing substitutions.
 
 Wayland text input requires the Clipboard portal permission. Sending text places it in the workstation clipboard and pastes it into the focused application field.
 

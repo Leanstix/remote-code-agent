@@ -1,4 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
+import { writeClipboard } from './clipboard.js';
 import { macosApi } from './macos-api.js';
 import { nativeControls } from './native-controls.js';
 import type { Bounds, Point } from './input.js';
@@ -109,16 +110,12 @@ export async function macosInput(sourceId: string) {
       await setTimeout(50);
     },
     async text(text) {
-      for (const character of text) {
-        focused();
-        if (character === '\n') { await this.key('Enter', ['Shift']); continue; }
-        const bytes = Buffer.from(character, 'utf16le');
-        const event = api.keyboard(null, 0, true) as bigint;
-        api.flags(event, 0); api.unicode(event, bytes.length / 2, bytes); post(event);
-        const released = api.keyboard(null, 0, false) as bigint;
-        api.flags(released, 0); api.unicode(released, bytes.length / 2, bytes); post(released);
-        await setTimeout(2);
-      }
+      // Paste literal text instead of feeding Unicode keystrokes through macOS
+      // substitutions (for example double-space-to-period and autocorrection).
+      focused();
+      await writeClipboard('/usr/bin/pbcopy', [], text);
+      focused();
+      await this.key('V', ['Meta']);
     },
   });
 }
