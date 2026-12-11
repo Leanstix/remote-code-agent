@@ -25,6 +25,15 @@ export async function saveConfig(config: Config) {
 }
 
 export async function loadConfig(): Promise<Config> {
-  try { return JSON.parse(await readFile(configPath(), 'utf8')); }
+  try {
+    const value = JSON.parse(await readFile(configPath(), 'utf8'));
+    const bounded = (item: unknown, max: number) => typeof item === 'string' && !!item.trim() && item.length <= max;
+    if (!value || typeof value.server !== 'string' || !bounded(value.token, 256)
+      || !/^[A-Za-z0-9_-]+$/.test(value.token) || !bounded(value.device?.id, 100) || !bounded(value.device?.name, 80)) {
+      throw new Error('Invalid saved credentials');
+    }
+    serverUrl(value.server);
+    return value;
+  }
   catch { throw new Error('Pair this workstation first with remote-code pair --server <origin>'); }
 }

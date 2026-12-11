@@ -2,25 +2,38 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { randomUUID } from 'node:crypto';
+import type { SourceInput } from '../source.js';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export type WindowInfo = { id: string; name: string };
-export type WindowFrame = { type: 'frame'; frameId: number; width: number; height: number; jpeg: string };
-type DesktopMessage = WindowFrame | { type: 'windows'; windows: WindowInfo[] } | { type: 'error'; error: string };
+export type WindowFrame = { type: 'frame'; frameId: number; width: number; height: number; jpeg: string; geometryVersion?: number };
+type DesktopMessage = WindowFrame | { type: 'windows'; windows: WindowInfo[] } | { type: 'error'; error: string }
+  | { type: 'result'; requestId: string; ok: boolean; error?: string };
 
-export function desktopWorker(mode: 'list' | 'capture', windowId?: string) {
-  if (process.platform === 'linux') {
-    if (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') {
-      throw new Error('This window adapter requires X11 on Linux. Wayland portal support is pending.');
-    }
+export const isWayland = () => process.platform === 'linux' && !!(process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland');
+
+export function desktopWorker(mode: 'list' | 'capture', windowId?: string, options: { interactive?: boolean } = {}) {
+  const portal = windowId === 'portal:window';
+  if (process.platform === 'linux' && !portal) {
+    if (isWayland()) throw new Error('Use portal:window to choose a Wayland application in the system picker');
     if (!process.env.DISPLAY) throw new Error('Run window sharing from the workstation graphical session with DISPLAY configured.');
   }
+  const nativeWindows = process.platform === 'win32' && mode === 'capture';
   const require = createRequire(import.meta.url);
   let executable: string;
-  try { executable = require('electron'); }
+  try { executable = portal ? process.env.REMOTE_CODE_PYTHON ?? '/usr/bin/python3' : nativeWindows ? process.execPath : require('electron'); }
   catch { throw new Error('Install the desktop runtime with npm exec install-electron'); }
-  const env = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(executable, [fileURLToPath(new URL('../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? ''], {
+  const profile = portal ? undefined : mkdtempSync(join(tmpdir(), 'remote-code-desktop-'));
+  const args = portal
+    ? ['-u', fileURLToPath(new URL('../../scripts/wayland/main.py', import.meta.url)), ...(options.interactive ? ['--interactive'] : [])]
+    : [fileURLToPath(new URL(nativeWindows ? '../../dist/desktop/windows-worker.js' : '../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? '', String(process.pid), profile!];
+  const child = spawn(executable, args, {
     stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true,
   });
   const lines = createInterface({ input: child.stdout });
@@ -28,23 +41,53 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string) {
   let diagnostics = '';
   let failure: Error | undefined;
   let latest: WindowFrame | undefined;
+  let latestAt = 0;
   let windows: WindowInfo[] | undefined;
+  const pending = new Map<string, { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  function fail(error: Error) {
+    failure = error;
+    for (const request of pending.values()) { clearTimeout(request.timer); request.reject(error); }
+    pending.clear();
+  }
   child.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-1000); });
   lines.on('line', line => {
     if (!line.startsWith('REMOTE_CODE:')) return;
     try {
       const message: DesktopMessage = JSON.parse(line.slice('REMOTE_CODE:'.length));
-      if (message.type === 'error') failure = new Error(message.error);
-      if (message.type === 'frame') latest = message;
+      if (message.type === 'error') fail(new Error(message.error));
+      if (message.type === 'frame') { latest = message; latestAt = Date.now(); }
       if (message.type === 'windows') windows = message.windows;
-    } catch { failure = new Error('The desktop helper sent an invalid message'); }
+      if (message.type === 'result') {
+        const request = pending.get(message.requestId);
+        if (request) {
+          clearTimeout(request.timer); pending.delete(message.requestId);
+          if (message.ok) request.resolve(); else request.reject(new Error(message.error));
+        }
+      }
+    } catch { fail(new Error('The desktop helper sent an invalid message')); }
   });
-  child.on('error', error => { failure = error; });
+  child.on('error', fail);
   child.on('close', code => {
-    if (!windows && !failure) failure = new Error(`Desktop helper stopped (${code}). ${diagnostics}`);
+    if (profile) void rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+    if (!windows && !failure) fail(new Error(`Desktop helper stopped (${code}). ${diagnostics}`));
   });
   return {
-    read() { if (failure) throw failure; return { windows, frame: latest }; },
-    close() { child.stdin.end(); child.kill(); lines.close(); },
+    read() {
+      if (!portal && latestAt && Date.now() - latestAt > 10_000) fail(new Error('The selected application stopped responding to capture'));
+      if (failure) throw failure;
+      return { windows, frame: latest };
+    },
+    input(input: SourceInput) {
+      if (failure) return Promise.reject(failure);
+      const requestId = randomUUID();
+      return new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(requestId); reject(new Error('Input delivery is unknown. Check the application before retrying.'));
+        }, 25_000);
+        pending.set(requestId, { resolve, reject, timer });
+        child.stdin.write(JSON.stringify({ requestId, input }) + '\n');
+      });
+    },
+    close() { fail(new Error('Desktop sharing stopped')); child.stdin.end(); child.kill(); lines.close(); },
   };
 }

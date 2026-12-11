@@ -1,24 +1,16 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout } from 'node:timers/promises';
+import { writeClipboard } from './clipboard.js';
 import type { SourceInput } from '../source.js';
+import { pixelPoint, shortcut, textInput, dragPoints, scrollSteps } from './input.js';
+export { pixelPoint } from './input.js';
 
 const execute = promisify(execFile);
-const keys: Record<string, string> = {
-  Enter: 'Return', Escape: 'Escape', Up: 'Up', Down: 'Down', Left: 'Left', Right: 'Right',
-  Tab: 'Tab', Space: 'space', 'C-c': 'ctrl+c',
-};
-async function command(program: string, args: string[]) {
-  try { return (await execute(program, args, { timeout: 5000, maxBuffer: 32_768,
-    env: { ...process.env, LC_ALL: 'C' } })).stdout.trim(); }
-  catch { throw new Error(`Window input failed. Check that ${program} is installed and the selected X11 window is available.`); }
-}
-
-export function pixelPoint(x: number, y: number, width: number, height: number) {
-  if (![x, y, width, height].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1 || width < 1 || height < 1) {
-    throw new Error('Tap coordinates are outside the selected window');
-  }
-  return { x: Math.round(x * (width - 1)), y: Math.round(y * (height - 1)) };
+async function command(program: string, args: string[], timeout = 5000) {
+  try { return (await execute(program, args, { timeout, maxBuffer: 32_768,
+    env: { ...process.env, LC_ALL: 'C.UTF-8' } })).stdout.trim(); }
+  catch (error) { throw new Error(`Window input failed. Check that ${program} is installed and the selected X11 window is available.`, { cause: error }); }
 }
 
 export function windowGeometry(info: string) {
@@ -56,10 +48,11 @@ export async function x11Input(sourceId: string) {
   }
   async function input(message: SourceInput) {
     await activate();
-    if (message.type === 'pointer') {
+    async function move(x: number, y: number) {
       const geometry = windowGeometry(await command('xwininfo', ['-id', id!, '-all']));
-      const point = pixelPoint(message.x!, message.y!, geometry.width, geometry.height);
+      const point = pixelPoint(x, y, geometry.width, geometry.height);
       await command('xdotool', ['mousemove', '--window', id!, String(point.x), String(point.y)]);
+      await setTimeout(25);
       const location = await command('xdotool', ['getmouselocation', '--shell']);
       const pointer = Object.fromEntries(location.split('\n').map(line => line.split('=')));
       const hit = Number(pointer.WINDOW);
@@ -69,23 +62,58 @@ export async function x11Input(sourceId: string) {
         throw new Error('Another window or pointer movement interrupted the tap');
       }
       await focused();
+      return geometry;
+    }
+    if (message.type === 'pointer' || message.type === 'scroll') {
+      await move(message.x!, message.y!);
+      if (message.type === 'scroll') {
+        const { deltaX, deltaY } = scrollSteps(message);
+        for (const [delta, negative, positive] of [[deltaY, 4, 5], [deltaX, 6, 7]]) {
+          if (delta) await command('xdotool', ['click', '--clearmodifiers', '--repeat', String(Math.abs(delta)),
+            '--delay', '30', String(delta < 0 ? negative : positive)]);
+        }
+        return;
+      }
       await command('xdotool', ['click', '--clearmodifiers', message.button === 'right' ? '3' : '1']);
+      return;
+    }
+    if (message.type === 'drag') {
+      const path = dragPoints(message);
+      const original = await move(path.points[0].x, path.points[0].y);
+      const button = message.button === 'right' ? '3' : '1';
+      try {
+        await command('xdotool', ['mousedown', button]);
+        for (const point of path.points.slice(1)) {
+          await setTimeout(path.delay);
+          const current = await move(point.x, point.y);
+          if (JSON.stringify(current) !== JSON.stringify(original)) throw new Error('Window geometry changed during the drag');
+        }
+      } finally { await command('xdotool', ['mouseup', button]); }
       return;
     }
     await focused();
     if (message.type === 'key') {
-      const key = keys[message.key ?? ''];
-      if (!key) throw new Error('Unsupported window key');
-      await command('xdotool', ['key', '--clearmodifiers', '--window', id!, key]);
+      const value = shortcut(message);
+      const modifiers: Record<string, string> = { Control: 'ctrl', Alt: 'alt', Shift: 'shift', Meta: 'super' };
+      const name = value.key === 'Enter' ? 'Return' : value.key === 'Space' ? 'space' : /^[A-Z]$/.test(value.key) ? value.key.toLowerCase() : value.key;
+      const key = [...value.modifiers.map(modifier => modifiers[modifier]), name].join('+');
+      await command('xdotool', ['key', '--clearmodifiers', key]);
       return;
     }
-    if (!message.text || message.text.length > 8000 || /[\x00-\x1f\x7f]/.test(message.text)) {
-      throw new Error('Send one line of plain text at a time');
+    const lines = textInput(message).split('\n');
+    for (let index = 0; index < lines.length; index++) {
+      await focused();
+      if (index) await command('xdotool', ['key', '--clearmodifiers', 'shift+Return']);
+      if (lines[index]) {
+        await writeClipboard('xclip', ['-selection', 'clipboard', '-in'], lines[index]);
+        await focused();
+        await command('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
+        await setTimeout(50);
+      }
     }
-    await command('xdotool', ['type', '--clearmodifiers', '--window', id!, '--delay', '0', '--', message.text]);
     if (message.enter) {
       await focused();
-      await command('xdotool', ['key', '--clearmodifiers', '--window', id!, 'Return']);
+      await command('xdotool', ['key', '--clearmodifiers', 'Return']);
     }
   }
   return { input, validate };

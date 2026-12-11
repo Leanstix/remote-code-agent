@@ -1,0 +1,55 @@
+name: Wayland desktop
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/wayland/**', 'test/wayland/**', 'src/desktop/worker.ts', 'src/windows.ts', '.github/workflows/wayland-desktop.yml']
+  pull_request:
+    paths: ['scripts/wayland/**', 'test/wayland/**', 'src/desktop/worker.ts', 'src/windows.ts', '.github/workflows/wayland-desktop.yml']
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  wayland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        desktop: [kde, gnome]
+    env:
+      REMOTE_CODE_TEST_DESKTOP: ${{ matrix.desktop }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - name: Install native Wayland runtime
+        run: |
+          sudo apt-get update
+          if [ "$REMOTE_CODE_TEST_DESKTOP" = gnome ]; then
+            desktop_packages=(gnome-shell xdg-desktop-portal-gnome xwayland)
+          else
+            desktop_packages=(kwin-wayland xwayland xdg-desktop-portal-kde qtwayland5 plasma-workspace)
+          fi
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${desktop_packages[@]}" xdg-desktop-portal pipewire wireplumber python3-gi python3-pyatspi at-spi2-core gir1.2-gstreamer-1.0 gstreamer1.0-pipewire gstreamer1.0-plugins-good dbus-x11
+      - name: Check portal and capture dependencies
+        run: |
+          /usr/bin/python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; Gst.init(None); assert Gst.ElementFactory.find('pipewiresrc'); assert Gst.ElementFactory.find('jpegenc'); print(Gst.version_string())"
+          if [ "$REMOTE_CODE_TEST_DESKTOP" = kde ]; then QT_QPA_PLATFORM=offscreen kwin_wayland --help; fi
+          PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest discover -s test/wayland -p 'test_*.py'
+          PYTHONPYCACHEPREFIX=/tmp/remote-code-pycache /usr/bin/python3 -m py_compile scripts/wayland/*.py
+      - name: Exercise a native Wayland desktop
+        run: |
+          set -o pipefail
+          mkdir -p test-results
+          dbus-run-session -- bash test/wayland/session.sh 2>&1 | tee test-results/session.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wayland-${{ matrix.desktop }}
+          path: test-results

@@ -4,7 +4,7 @@ Remote Code is a developer tool for monitoring and interacting with explicitly s
 
 ## Planned scope
 
-The TypeScript CLI is packaged for npm and uses Electron for native window discovery and image capture. Users choose an existing application window or supported terminal. The terminal adapter attaches through tmux. Windows, macOS, and Linux are project targets. The platform matrix records implementation and runtime verification.
+The TypeScript CLI is packaged for npm and uses Electron for window discovery and macOS/X11 capture, a native Windows capture helper, and Linux desktop portals for Wayland capture. Users choose an existing application window or supported terminal. The terminal adapter attaches through tmux. Windows, macOS, and Linux are project targets. The platform matrix records implementation and runtime verification.
 
 ## Status
 
@@ -31,22 +31,22 @@ remote-code windows
 remote-code share --window window:123:0
 ```
 
-Replace the example ID with the exact ID printed by `windows`. Select the source in the web or Android client signed in to the same account. The selected window is captured through Electron and relayed as bounded JPEG images. The current image fits within 1440 by 1000 pixels. Clients can zoom and pan.
+Replace the example ID with the exact ID printed by `windows`. Select the source in the web or Android client signed in to the same account. The selected window is captured through the platform adapter and relayed as bounded JPEG images. The current image fits within 1440 by 1000 pixels. Clients can zoom and pan.
 
-On Linux X11, install `xdotool` and `x11-utils` to enable clicks, typing, and keys.
+Windows uses native mouse, keyboard, and window capture APIs. macOS uses native input APIs and requires Accessibility permission for the terminal running the CLI, plus Screen Recording permission for capture. Linux X11 requires `xdotool`, `xclip`, and `x11-utils`.
 
 ```sh
 remote-code share --window window:123:0 --interactive
 ```
 
-Tap a field before typing. Clients can choose whether to press Enter after typing. Right-click is available through a browser context click or Android long-press. Input brings the chosen window to the foreground. Focus or pointer interference can cause an operation to fail. Taps referring to expired images or a resized window are rejected.
+Tap a field before typing. Clients can choose whether to press Enter after typing. Right-click is available through a browser context click or Android long-press. Input brings the chosen window to the foreground. Focus or pointer interference can cause an operation to fail. Clicks, scrolling, and dragging referring to expired images or changed window geometry are rejected. Use the browser wheel or Android scroll buttons to scroll inside the application. Browser dragging and Android **Drag in app** perform bounded drag gestures. Keyboard shortcuts support function keys, navigation/editing keys, letters, digits, and Control/Alt/Shift/Command/Windows combinations. The primary modifier resolves to Command on macOS and Control elsewhere. Windows and X11 insert Shift+Enter between lines, with optional final Enter. macOS pastes literal multiline text using its built-in pbcopy clipboard utility. Wayland pastes literal multiline text through the approved clipboard portal. Applications determine how to handle those keys.
 
 | Platform | Window viewing | Window input |
 | --- | --- | --- |
-| Linux X11 | Verified against a running application | Verified clicks, text, and keys |
-| Windows | Electron capture path implemented, runtime validation pending | Pending |
-| macOS | Electron capture and permission checks implemented, runtime validation pending | Pending |
-| Linux Wayland | Portal integration pending | Pending |
+| Linux X11 | Native application capture verified | Clicks, multiline Unicode text, shortcuts, scroll, and drag verified |
+| Windows | Native PrintWindow capture verified | Clicks, multiline Unicode text, shortcuts, scroll, and drag verified |
+| macOS | Electron capture verified | Clicks, multiline Unicode text, shortcuts, scroll, and drag verified |
+| Linux Wayland | GNOME 46 portal and PipeWire capture verified | GNOME 46 clicks, Unicode multiline paste and submission, shortcuts, scrolling, and drag verified |
 
 Run the command from the workstation graphical session. macOS requires Screen Recording permission for the Electron helper. A missing display, closed window, empty capture, or capture-permission error stops sharing with an explanatory message. Restore an unavailable window and start sharing again. Ctrl+C stops sharing and closes the helper. Device revocation closes the relay connection.
 
@@ -61,6 +61,30 @@ REMOTE_CODE_TEST_DISPLAY=:99 DISPLAY=:99 npm test
 
 Use an isolated X11 display with a window manager, Electron, `xmessage`, and the X11 input tools installed. The integration check opens its own application, captures that existing window, clicks its answer button, and checks that access fails after closure. Ordinary test runs skip this desktop check unless `REMOTE_CODE_TEST_DISPLAY` is set.
 
+## Wayland setup
+
+Run from the graphical workstation session with its session D-Bus and Wayland environment available. Choose an application through the local OS picker.
+
+```sh
+remote-code windows
+remote-code share --window portal:window
+remote-code share --window portal:window --interactive
+```
+
+The helper requires the system Python with PyGObject, GStreamer introspection, PipeWire's GStreamer plugin, JPEG/video conversion plugins, PipeWire/WirePlumber, and a desktop portal backend implementing ScreenCast and RemoteDesktop. On Ubuntu these include `python3-gi`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire`, and `gstreamer1.0-plugins-good`. `REMOTE_CODE_PYTHON` can select a different Python interpreter with those system bindings.
+
+macOS and X11 text input pastes through `pbcopy` and `xclip` respectively, replacing workstation clipboard contents. Clipboard paste preserves literal Unicode without OS typing substitutions.
+
+Wayland text input requires the Clipboard portal permission. Sending text places it in the workstation clipboard and pastes it into the focused application field.
+
+Only one application window is requested. A backend returning a monitor is rejected. KDE 5.27's combined remote desktop flow returns a monitor even for a window request, so interactive sharing on that backend is rejected. View-only window sharing uses its ScreenCast picker. Input permission and capture stop when the portal session closes.
+
+## Native integration tests
+
+The `Native desktop` GitHub Actions workflow runs against real Windows, macOS, and isolated X11 desktop applications. It verifies capture content, clicks, multiline Unicode typing, shortcuts, scrolling, and dragging. Screenshots and captured frames are retained as artifacts. Locally, run `REMOTE_CODE_NATIVE_TESTS=1 node --test test/native-desktop.test.mjs` after building with an available desktop session.
+
+The separate `Wayland desktop` workflow provisions isolated GNOME and KDE desktops with PipeWire and native portals. Its GNOME test verifies real window pixels and application interaction, including Unicode paste followed by Enter submission. Its KDE 5.27 check verifies that an unsupported monitor fallback is rejected before sharing or input. Its picker automation is limited to the test application. Python regression checks run with `python3 -m unittest discover -s test/wayland -p 'test_*.py'`.
+
 ## Share existing work
 
 ```sh
@@ -74,11 +98,17 @@ Choose the exact pane ID printed by `panes`. This shares the existing terminal s
 remote-code share --pane %0 --interactive
 ```
 
-Open a web or Android client with the same account, select the source, and send a follow-up or navigation key. Text is a single line. Sending text presses Enter. Interrupt sends Ctrl+C to the selected terminal. The assistant decides when to process follow-ups.
+Open a web or Android client with the same account, select the source, and send a follow-up or navigation key. Text preserves multiple lines and tabs through a dedicated tmux paste buffer. Bracketed paste is used when the target enables it. Sending text presses Enter. Interrupt sends Ctrl+C to the selected terminal. The assistant decides when to process follow-ups.
 
 Ctrl+C in the sharing agent stops sharing. Revoke the workstation from the website to remove access. On reconnect, the agent checks that the same terminal process still exists. Inputs with unknown delivery outcomes require checking the terminal before retrying.
 
-The terminal adapter attaches to tmux. Higher-frame-rate video, native Windows and macOS input, Wayland portal support, and per-assistant structured controls remain planned. There is no published npm release yet.
+The terminal adapter attaches to tmux. Higher-frame-rate video and per-assistant structured controls remain planned. There is no published npm release yet.
+
+## Operational tests
+
+Run `npm run build && npm test`. The suite covers credentials, live relay recovery, native input failure cleanup, and tmux. Native desktop CI additionally verifies Windows, macOS, and X11 application effects and stale-frame rejection.
+
+See the [shared test catalogue and pending device/desktop acceptance cases](https://github.com/Leanstix/remote-code-server/blob/feat/native-desktop-controls/docs/operational-integrity.md). CI runs on pull requests. Preserve individual micro commits.
 
 ## Related repositories
 
