@@ -92,3 +92,29 @@ test('DESKTOP-ORDER keyboard completion is awaited before returning an acknowled
  const operation=f.controls.input({type:'key',key:'A',modifiers:['Primary']}).then(()=>{settled=true;});
  await new Promise<void>(resolve=>setImmediate(resolve));assert.ok(release);assert.equal(settled,false);release();await operation;assert.equal(settled,true);
 });
+
+test('DESKTOP-SCROLL moves to the point before scrolling with exact signed steps',async()=>{
+ const f=fixture();await f.controls.input({type:'scroll',x:0,y:1,deltaX:-3,deltaY:20});
+ assert.deepEqual(f.events,[['focus'],['move',{x:-1200,y:199},false],['scroll',{x:-1200,y:199},-3,20]]);
+});
+for(const deltas of [{},{deltaX:0,deltaY:0},{deltaX:21},{deltaY:-21},{deltaY:1.5},{deltaX:NaN}]){
+ test(`DESKTOP-SCROLL rejects ${JSON.stringify(deltas)} before moving the pointer`,async()=>{
+  const f=fixture();await assert.rejects(f.controls.input({type:'scroll',x:.5,y:.5,...deltas}),/nonzero steps/);assert.deepEqual(f.events,[['focus']]);
+ });
+}
+test('DESKTOP-DRAG a complete path is pressed, followed and released in order',async()=>{
+ const f=fixture();await f.controls.input({type:'drag',button:'left',durationMs:100,points:[{x:0,y:0},{x:.5,y:.5},{x:1,y:1}]});
+ assert.deepEqual(f.events,[['focus'],['move',{x:-1200,y:-400},false],['button','left',true],['move',{x:-800,y:-100},true],['move',{x:-401,y:199},true],['button','left',false]]);
+});
+for(const durationMs of [99,3001,100.5,NaN]){
+ test(`DESKTOP-DRAG rejects duration ${durationMs} before pressing`,async()=>{
+  const f=fixture();await assert.rejects(f.controls.input({type:'drag',durationMs,points:[{x:0,y:0},{x:1,y:1}]}),/duration/);assert.equal(f.events.some(event=>event[0]==='button'),false);
+ });
+}
+test('DESKTOP-DEFAULT a tap without a button uses the left button',async()=>{
+ const f=fixture();await f.controls.input({type:'pointer',x:0,y:0});assert.deepEqual(f.events.slice(2),[['button','left',true],['button','left',false]]);
+});
+test('DESKTOP-KEY shortcuts and submitted text reach the driver in order',async()=>{
+ const f=fixture();await f.controls.input({type:'key',key:'A',modifiers:['Control','Shift']});await f.controls.input({type:'input',text:'one\r\ntwo',enter:true});
+ assert.deepEqual(f.events,[['focus'],['key','A',['Control','Shift']],['focus'],['text','one\ntwo'],['key','Enter',[]]]);
+});
