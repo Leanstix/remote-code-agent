@@ -29,6 +29,8 @@ export async function shareSource(source: SharedSource) {
   const config = await loadConfig();
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
   const stop = new AbortController();
+  // Identifies this process so reconnecting never disconnects other shared sessions.
+  const instance = randomUUID();
   const shutdown = () => stop.abort();
   let latest: SourceMessage | undefined;
   process.once('SIGINT', shutdown);
@@ -43,11 +45,11 @@ export async function shareSource(source: SharedSource) {
       let timer: ReturnType<typeof setInterval> | undefined;
       let reading = false;
       let writing = false;
-      let revoked = false;
+      let revoked: string | undefined;
       let ready = false;
       const closeOnStop = () => socket.close();
       stop.signal.addEventListener('abort', closeOnStop, { once: true });
-      socket.addEventListener('open', () => send({ type: 'auth', role: 'agent', token: config.token }));
+      socket.addEventListener('open', () => send({ type: 'auth', role: 'agent', token: config.token, instance }));
       socket.addEventListener('error', () => socket.close());
       socket.addEventListener('message', async event => {
         try {
@@ -87,12 +89,12 @@ export async function shareSource(source: SharedSource) {
         } catch { socket.close(); }
       });
       await new Promise<void>(resolve => socket.addEventListener('close', event => {
-        revoked = event.code === 1008;
+        if (event.code === 1008) revoked = event.reason || 'device revoked';
         resolve();
       }, { once: true }));
       clearInterval(timer);
       stop.signal.removeEventListener('abort', closeOnStop);
-      if (revoked) throw new Error('Connection rejected or device revoked. Pair again if needed.');
+      if (revoked) throw new Error(`Connection rejected or device revoked (${revoked}). Pair again if needed.`);
       if (!stop.signal.aborted) {
         console.log('Disconnected. Reconnecting in five seconds.');
         await setTimeout(5000, undefined, { signal: stop.signal }).catch(() => {});

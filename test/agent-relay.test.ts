@@ -42,7 +42,7 @@ test('AGENT-ERROR returns a bounded failure message and continues serving input'
 test('AGENT-REVOKE policy closure stops reconnecting and releases the source',async()=>{
  const f=await fixture();try{
   const p=await f.ready();p.socket.close(1008,'Device revoked');
-  assert.match(String(await f.done),/revoked/);assert.equal(f.closes,1);
+  assert.match(String(await f.done),/Device revoked/);assert.equal(f.closes,1);
   assert.equal(process.listenerCount('SIGINT'),f.listeners.SIGINT.length);
   assert.equal(process.listenerCount('SIGTERM'),f.listeners.SIGTERM.length);
  }finally{await f.cleanup();}
@@ -66,8 +66,8 @@ test('AGENT-RECONNECT reauthenticates and republishes media without replaying in
   const first=await f.ready();await f.next(first,'frame');
   f.send(first,{type:'key',sourceId:'selected',requestId:'once',key:'Enter'});await f.next(first,'result');
   first.socket.close(1011,'Relay restarted');
-  const second=await f.peer(1);assert.equal((await f.next(second,'auth')).token,'test-device-token');
-  f.send(second,{type:'ready'});await f.next(second,'sources');await f.next(second,'frame');
+  const second=await f.ready(1);await f.next(second,'frame');
+  assert.equal(second.auth.instance,first.auth.instance,'A reconnect must replace only this process');
   assert.equal(f.inputs.length,1);
  }finally{await f.cleanup();}
 });

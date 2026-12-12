@@ -34,7 +34,7 @@ export async function fixture(options:{interactive?:boolean;closeError?:boolean}
   const i=p.messages.findIndex(m=>m.type===type&&predicate(m));if(i>=0)return p.messages.splice(i,1)[0];
  });
  const send=(p:typeof peers[number],message:object)=>p.socket.send(JSON.stringify(message));
- const ready=async()=>{const p=await peer();const auth=await next(p,'auth');assert.deepEqual(auth,{type:'auth',role:'agent',token:'test-device-token'});send(p,{type:'ready'});await next(p,'sources');return p;};
+ const ready=async(index=0,hello:object={})=>{const p=await peer(index);const auth=await next(p,'auth');assert.match(auth.instance,/^[0-9a-f-]{36}$/);assert.deepEqual(auth,{type:'auth',role:'agent',token:'test-device-token',instance:auth.instance});send(p,{type:'ready',...hello});await next(p,'sources');return Object.assign(p,{auth});};
  async function cleanup(){
   process.emit('SIGINT');await done;
   for(const p of peers)p.socket.terminate();await new Promise<void>(resolve=>server.close(()=>resolve()));
