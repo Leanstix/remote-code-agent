@@ -2,14 +2,14 @@ import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, serverUrl } from './config.js';
 import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
-import type { SharedSource, SourceInput, SourceMessage } from './source.js';
+import { sourceName, type SharedSource, type SourceInput, type SourceMessage } from './source.js';
 
 export async function share(paneId: string, interactive: boolean) {
   const pane = await selectPane(paneId);
   const sourceId = randomUUID();
   let previous = '';
   await shareSource({
-    info: { id: sourceId, name: `${pane.session}: ${pane.title}`, kind: 'terminal', interactive },
+    info: { id: sourceId, name: sourceName(`${pane.session}: ${pane.title}`), kind: 'terminal', interactive },
     async capture() {
       const text = await capturePane(pane);
       if (text === previous) return;
