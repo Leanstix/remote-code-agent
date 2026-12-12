@@ -25,7 +25,13 @@ export async function share(paneId: string, interactive: boolean) {
   });
 }
 
-export async function shareSource(source: SharedSource) {
+// `handshake` bounds connection setup. `heartbeat` is the ping interval; silence for
+// a whole interval means the link is dead even when the socket still looks open.
+export type ShareTiming = { handshake: number; heartbeat: number; reconnect: number; closing: number };
+const defaultTiming: ShareTiming = { handshake: 20_000, heartbeat: 15_000, reconnect: 5000, closing: 2000 };
+
+export async function shareSource(source: SharedSource, options: Partial<ShareTiming> = {}) {
+  const timing = { ...defaultTiming, ...options };
   const config = await loadConfig();
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
   const stop = new AbortController();
@@ -43,20 +49,40 @@ export async function shareSource(source: SharedSource) {
         if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
       };
       let timer: ReturnType<typeof setInterval> | undefined;
+      let heartbeat: ReturnType<typeof setInterval> | undefined;
+      let awaitingPong = false;
       let reading = false;
       let writing = false;
       let revoked: string | undefined;
       let ready = false;
-      const closeOnStop = () => socket.close();
+      let closed!: () => void;
+      let finished = false;
+      const ended = new Promise<void>(resolve => { closed = () => { finished = true; resolve(); }; });
+      // A dead link never completes the close handshake, so do not wait for one.
+      const abandon = () => { closed(); socket.close(); };
+      const handshake = globalThis.setTimeout(abandon, timing.handshake);
+      let closing: ReturnType<typeof globalThis.setTimeout> | undefined;
+      const closeOnStop = () => { socket.close(); closing = globalThis.setTimeout(closed, timing.closing); };
       stop.signal.addEventListener('abort', closeOnStop, { once: true });
       socket.addEventListener('open', () => send({ type: 'auth', role: 'agent', token: config.token, instance }));
       socket.addEventListener('error', () => socket.close());
       socket.addEventListener('message', async event => {
+        // A dead link can revive after it was replaced. Its commands were already reported as unknown.
+        if (finished) return;
+        awaitingPong = false;
         try {
           const message = JSON.parse(String(event.data));
           if (message.type === 'ready') {
             if (ready) { socket.close(); return; }
             ready = true;
+            clearTimeout(handshake);
+            if (message.heartbeat === true) {
+              heartbeat = setInterval(() => {
+                if (awaitingPong) { abandon(); return; }
+                awaitingPong = true;
+                send({ type: 'ping' });
+              }, timing.heartbeat);
+            }
             console.log('Connected to relay.');
             send({ type: 'sources', sources: [source.info] });
             if (latest) send(latest);
@@ -88,16 +114,20 @@ export async function shareSource(source: SharedSource) {
           }
         } catch { socket.close(); }
       });
-      await new Promise<void>(resolve => socket.addEventListener('close', event => {
+      socket.addEventListener('close', event => {
         if (event.code === 1008) revoked = event.reason || 'device revoked';
-        resolve();
-      }, { once: true }));
+        closed();
+      }, { once: true });
+      await ended;
       clearInterval(timer);
+      clearInterval(heartbeat);
+      clearTimeout(handshake);
+      clearTimeout(closing);
       stop.signal.removeEventListener('abort', closeOnStop);
       if (revoked) throw new Error(`Connection rejected or device revoked (${revoked}). Pair again if needed.`);
       if (!stop.signal.aborted) {
-        console.log('Disconnected. Reconnecting in five seconds.');
-        await setTimeout(5000, undefined, { signal: stop.signal }).catch(() => {});
+        console.log(`Disconnected. Reconnecting in ${timing.reconnect / 1000} seconds.`);
+        await setTimeout(timing.reconnect, undefined, { signal: stop.signal }).catch(() => {});
       }
     }
   } finally {
