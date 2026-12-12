@@ -13,6 +13,8 @@
     "build": "tsc",
     "dev": "tsx src/cli.ts",
     "test": "tsx --test test/*.test.ts",
+    "test:installer": "node --test test/install-desktop.test.cjs",
+    "install:desktop": "node scripts/install-desktop.cjs",
     "prepack": "npm run build",
     "postinstall": "node scripts/install-desktop.cjs"
   },
@@ -31,7 +33,9 @@
     "scripts/wayland/*.py"
   ],
   "dependencies": {
+    "@electron/get": "^5.1.0",
     "electron": "^45.7.0",
+    "extract-zip": "^2.0.1",
     "jpeg-js": "^0.4.4",
     "koffi": "^3.5.0"
   }

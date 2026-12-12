@@ -26,7 +26,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   const require = createRequire(import.meta.url);
   let executable: string;
   try { executable = portal ? process.env.REMOTE_CODE_PYTHON ?? '/usr/bin/python3' : nativeWindows ? process.execPath : require('electron'); }
-  catch { throw new Error('Install the desktop runtime with npm exec install-electron'); }
+  catch { throw new Error('Install the desktop runtime with npm run install:desktop'); }
   const env: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
   const profile = portal ? undefined : mkdtempSync(join(tmpdir(), 'remote-code-desktop-'));

@@ -12,15 +12,19 @@ The TypeScript agent pairs through an account-approved code and shares an explic
 
 ## Install from source
 
-Requires Node.js 24 or newer. Installation downloads the platform-specific Electron desktop runtime. Terminal sharing additionally requires tmux. If package scripts are disabled, run `npm exec install-electron` before using window capture.
+Requires Node.js 24 or newer. With nvm installed, `nvm install` and `nvm use` select Node 24 from this repository's `.nvmrc`. Installation downloads and verifies the platform-specific Electron desktop runtime, then extracts it in JavaScript to support older CPUs. Terminal sharing additionally requires tmux. If package scripts are disabled or a previous desktop installation failed, run `npm run install:desktop` before using window capture. Cached Electron archives are reused and verified on retry.
 
 ```sh
+nvm install
+nvm use
 npm ci
 npm run build
 npm test
 npm link
 remote-code pair --server http://localhost:3001
 ```
+
+On a memory-constrained workstation, run installs with `NODE_OPTIONS=--max-old-space-size=2560 nice -n 15 ionice -c3 npm ci`, and run test files individually. `npm run test:installer` checks installation recovery without downloading Electron or opening a desktop session.
 
 Sign in on the website, enter the displayed code, and approve the workstation. Pairing expires after ten minutes. Remote servers require HTTPS. Device credentials are stored in `~/.remote-code/device.json` with restricted file permissions. `REMOTE_CODE_CONFIG` overrides this path for development.
 
