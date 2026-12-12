@@ -27,7 +27,12 @@ test('TMUX-LOCALE panes, titles and Unicode survive a C locale', { skip: !availa
     try {
       tmux('new-session', '-d', '-s', 'work', 'cat');
       tmux('select-pane', '-t', 'work', '-T', 'Réviser le plan ✳');
-      const panes = await listPanes();
+      let panes = await listPanes();
+      // tmux briefly reports its launcher until the pane's program starts.
+      for (let attempt = 0; attempt < 200 && panes[0]?.command !== 'cat'; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        panes = await listPanes();
+      }
       assert.equal(panes.length, 1);
       assert.match(panes[0].id, /^%\d+$/);
       assert.deepEqual([panes[0].session, panes[0].title, panes[0].command], ['work', 'Réviser le plan ✳', 'cat']);
