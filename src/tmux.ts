@@ -2,14 +2,20 @@ import { execFile as execute } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { shortcut, textInput } from './desktop/input.js';
+import { TemporaryCaptureError } from './source.js';
 
 const execFile = promisify(execute);
 async function tmux(args: string[]) {
   try {
-    return (await execFile('tmux', args, { maxBuffer: 1_000_000, timeout: 5000 })).stdout;
+    // -u keeps field separators and Unicode intact when the agent starts without a UTF-8 locale.
+    return (await execFile('tmux', ['-u', ...args], { maxBuffer: 1_000_000, timeout: 5000 })).stdout;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new Error('Install tmux on Linux or macOS, or run the agent inside WSL.');
+    }
+    const { killed, code } = error as { killed?: boolean; code?: string };
+    if (killed || ['EAGAIN', 'ENOMEM', 'EMFILE', 'ENFILE'].includes(code ?? '')) {
+      throw new TemporaryCaptureError('tmux did not respond in time. Check the terminal before sending again.');
     }
     throw new Error('tmux could not access the selected pane. Check that it is still running.');
   }

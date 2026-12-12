@@ -25,6 +25,9 @@ export type SourceInput = {
   durationMs?: number;
 };
 
+// A capture that may succeed on the next attempt, unlike a closed window or terminal.
+export class TemporaryCaptureError extends Error {}
+
 export type SharedSource = {
   info: SourceInfo;
   capture(): Promise<SourceMessage | undefined>;
