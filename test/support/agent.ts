@@ -9,7 +9,7 @@ import { saveConfig } from '../../src/config.js';
 import { shareSource, type ShareTiming } from '../../src/share.js';
 import type { SharedSource, SourceInput } from '../../src/source.js';
 
-export async function fixture(options:{interactive?:boolean;closeError?:boolean;timing?:Partial<ShareTiming>}={}) {
+export async function fixture(options:{interactive?:boolean;closeError?:boolean;timing?:Partial<ShareTiming>;start?:()=>Promise<void>}={}) {
  const directory=await mkdtemp(join(tmpdir(),'remote-code-relay-'));
  const before=process.env.REMOTE_CODE_CONFIG;process.env.REMOTE_CODE_CONFIG=join(directory,'device.json');
  const listeners={SIGINT:process.listeners('SIGINT'),SIGTERM:process.listeners('SIGTERM')};
@@ -25,7 +25,7 @@ export async function fixture(options:{interactive?:boolean;closeError?:boolean;
  const source:SharedSource={info:{id:'selected',name:'Test source',kind:'window',interactive:options.interactive??true},
   capture:async()=>({type:'frame',sourceId:'selected',frameId:++captures,width:800,height:600,jpeg:'/9j/2Q=='}),
   input:async message=>{inputs.push(message);},close:async()=>{closes++;if(options.closeError)throw new Error('Cleanup failed');}};
- const done=shareSource(source,options.timing).catch(error=>error as Error);
+ const done=(options.start?options.start():shareSource(source,options.timing)).catch(error=>error as Error);
  const until=async<T>(read:()=>T|undefined,timeout=2500)=>{
   const deadline=Date.now()+timeout;while(Date.now()<deadline){const value=read();if(value!==undefined)return value;await setTimeout(10);}throw new Error('Agent operation timed out');
  };
@@ -34,7 +34,7 @@ export async function fixture(options:{interactive?:boolean;closeError?:boolean;
   const i=p.messages.findIndex(m=>m.type===type&&predicate(m));if(i>=0)return p.messages.splice(i,1)[0];
  });
  const send=(p:typeof peers[number],message:object)=>p.socket.send(JSON.stringify(message));
- const ready=async(index=0,hello:object={})=>{const p=await peer(index);const auth=await next(p,'auth');assert.match(auth.instance,/^[0-9a-f-]{36}$/);assert.deepEqual(auth,{type:'auth',role:'agent',token:'test-device-token',instance:auth.instance});send(p,{type:'ready',...hello});await next(p,'sources');return Object.assign(p,{auth});};
+ const ready=async(index=0,hello:object={})=>{const p=await peer(index);const auth=await next(p,'auth');assert.match(auth.instance,/^[0-9a-f-]{36}$/);assert.deepEqual(auth,{type:'auth',role:'agent',token:'test-device-token',instance:auth.instance});send(p,{type:'ready',...hello});const {sources}=await next(p,'sources');return Object.assign(p,{auth,sources});};
  async function cleanup(){
   process.emit('SIGINT');await done;
   for(const p of peers)p.socket.terminate();await new Promise<void>(resolve=>server.close(()=>resolve()));
