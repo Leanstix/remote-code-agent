@@ -1,6 +1,7 @@
 import koffi from 'koffi';
 import jpeg from 'jpeg-js';
 import { windowsApi } from './windows-api.js';
+import { boundedJpeg } from './jpeg.js';
 
 export function windowsCapture(sourceId: string) {
   const id = sourceId.match(/^window:(\d+):\d+$/)?.[1];
@@ -73,7 +74,7 @@ export function windowsCapture(sourceId: string) {
         }
       }
       return { width: outputWidth, height: outputHeight,
-        jpeg: jpeg.encode({ data: rgba, width: outputWidth, height: outputHeight }, 70).data.toString('base64') };
+        jpeg: boundedJpeg(quality => jpeg.encode({ data: rgba, width: outputWidth, height: outputHeight }, quality).data) };
     } finally {
       select(memory, previous); deleteObject(bitmap); deleteDC(memory); releaseDC(handle, dc);
     }
