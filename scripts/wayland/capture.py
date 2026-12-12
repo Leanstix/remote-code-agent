@@ -16,9 +16,10 @@ class Capture:
             f'pipewiresrc name=capture fd={session.fd} path={session.stream} do-timestamp=true ! '
             'queue leaky=downstream max-size-buffers=1 ! videoconvert ! videoscale ! '
             'video/x-raw,format=I420,width=(int)[1,1440],height=(int)[1,1000],pixel-aspect-ratio=(fraction)1/1 ! '
-            'jpegenc quality=70 ! appsink name=frames drop=true max-buffers=1 sync=false')
+            'jpegenc name=encoder quality=70 ! appsink name=frames drop=true max-buffers=1 sync=false')
         self.sink = self.pipeline.get_by_name('frames')
         self.source = self.pipeline.get_by_name('capture')
+        self.encoder = self.pipeline.get_by_name('encoder')
         bus = self.pipeline.get_bus()
         bus.add_signal_watch()
         bus.connect('message::error', lambda _bus, message: failed(str(message.parse_error()[0])))
@@ -44,7 +45,12 @@ class Capture:
         buffer = sample.get_buffer()
         jpeg = base64.b64encode(buffer.extract_dup(0, buffer.get_size())).decode('ascii')
         if len(jpeg) > 1000000:
-            raise RuntimeError('The selected window image exceeds the supported frame size')
+            # Detailed windows stay visible at a lower quality instead of ending the session.
+            quality = self.encoder.get_property('quality')
+            if quality <= 20:
+                raise RuntimeError('The selected window image exceeds the supported frame size')
+            self.encoder.set_property('quality', max(20, quality - 15))
+            return True
         self.frame_id += 1
         self.emit({'type': 'frame', 'frameId': self.frame_id, 'width': caps.get_value('width'),
                    'height': caps.get_value('height'), 'geometryVersion': self.version, 'jpeg': jpeg})

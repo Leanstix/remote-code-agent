@@ -1,5 +1,6 @@
 import { app, desktopCapturer, systemPreferences } from 'electron';
 import { setTimeout } from 'node:timers/promises';
+import { boundedJpeg } from './jpeg.js';
 
 const emit = (message: object) => process.stdout.write(`REMOTE_CODE:${JSON.stringify(message)}\n`);
 const [mode, windowId, parentPid, profile] = process.argv.slice(2);
@@ -41,8 +42,7 @@ async function run() {
         }
         if (image.isEmpty()) throw new Error('The selected window is unavailable. Restore it and check capture permissions.');
         const { width, height } = image.getSize();
-        const jpeg = image.toJPEG(70).toString('base64');
-        if (jpeg.length > 1_000_000) throw new Error('Window frame exceeds the supported image size');
+        const jpeg = boundedJpeg(quality => image.toJPEG(quality));
         emit({ type: 'frame', frameId: ++frameId, width, height, jpeg });
         await setTimeout(750);
       }
