@@ -39,6 +39,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
   const instance = randomUUID();
   const shutdown = () => stop.abort();
   let latest: SourceMessage | undefined;
+  let unsent = false;
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
   console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
@@ -86,13 +87,15 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
             console.log('Connected to relay.');
             send({ type: 'sources', sources: [source.info] });
             if (latest) send(latest);
+            unsent = false;
             timer = setInterval(async () => {
               if (reading) return;
               reading = true;
               try {
                 const frame = await source.capture();
-                if (frame) latest = frame;
-                if (frame && socket.bufferedAmount < 256_000) send(frame);
+                if (frame) { latest = frame; unsent = true; }
+                // Terminals report only changes, so a screen skipped on a slow link must be sent later.
+                if (unsent && !finished && socket.bufferedAmount < 256_000) { send(latest!); unsent = false; }
               } catch (error) {
                 send({ type: 'sources', sources: [] });
                 console.error(`Sharing stopped. ${(error as Error).message}`);
