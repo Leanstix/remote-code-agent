@@ -102,6 +102,10 @@ Choose the exact pane ID printed by `panes`. This shares the existing terminal s
 remote-code share --pane %0 --interactive
 ```
 
+Each `share` command shares one window or pane. Run it again in another terminal to share more sessions from the same workstation; every client lists them separately. Up to 16 can run at once, and stopping one leaves the others connected.
+
+Sharing recovers without attention: the agent reconnects after network changes, relay restarts, and workstation sleep, and tolerates up to 30 seconds of unresponsive capture. It stops when the window or pane closes, the workstation is revoked, or you press Ctrl+C. The workstation must be awake to be reachable.
+
 Open a web or Android client with the same account, select the source, and send a follow-up or navigation key. Text preserves multiple lines and tabs through a dedicated tmux paste buffer. Bracketed paste is used when the target enables it. Sending text presses Enter. Interrupt sends Ctrl+C to the selected terminal. The assistant decides when to process follow-ups.
 
 Ctrl+C in the sharing agent stops sharing. Revoke the workstation from the website to remove access. On reconnect, the agent checks that the same terminal process still exists. Inputs with unknown delivery outcomes require checking the terminal before retrying.
@@ -112,7 +116,7 @@ The terminal adapter attaches to tmux. Higher-frame-rate video and per-assistant
 
 Run `npm run build && npm test`. The suite covers credentials, live relay recovery, native input failure cleanup, and tmux. Native desktop CI additionally verifies Windows, macOS, and X11 application effects and stale-frame rejection.
 
-See the [shared test catalogue and pending device/desktop acceptance cases](https://github.com/Leanstix/remote-code-server/blob/feat/native-desktop-controls/docs/operational-integrity.md). CI runs on pull requests. Preserve individual micro commits.
+See the [shared test catalogue and pending device/desktop acceptance cases](https://github.com/Leanstix/remote-code-server/blob/main/docs/operational-integrity.md). CI runs on pull requests. Preserve individual micro commits.
 
 ## Related repositories
 
