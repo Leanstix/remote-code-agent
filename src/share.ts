@@ -90,7 +90,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
             if (latest) send(latest);
             unsent = false;
             timer = setInterval(async () => {
-              if (reading) return;
+              if (reading || finished || stop.signal.aborted) return;
               reading = true;
               try {
                 const frame = await source.capture();
