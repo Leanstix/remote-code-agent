@@ -5,6 +5,9 @@ export type SourceInfo = {
   interactive: boolean;
 };
 
+// The relay rejects longer names, and assistants often put long task summaries in terminal titles.
+export const sourceName = (value: string) => value.trim().slice(0, 160) || 'Shared source';
+
 export type SourceMessage = { type: string; sourceId: string; [key: string]: unknown };
 export type SourceInput = {
   type: 'input' | 'key' | 'pointer' | 'scroll' | 'drag';

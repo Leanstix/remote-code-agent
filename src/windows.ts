@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { desktopWorker, isWayland } from './desktop/worker.js';
 import { shareSource } from './share.js';
+import { sourceName } from './source.js';
 import { windowControls } from './desktop/controls.js';
 
 async function waitForDesktop(worker: ReturnType<typeof desktopWorker>, portal = false) {
@@ -32,7 +33,7 @@ export async function shareWindow(windowId: string, interactive = false) {
   try {
     await waitForDesktop(worker, portal);
     await shareSource({
-      info: { id: sourceId, name: window.name.slice(0, 160), kind: 'window', interactive },
+      info: { id: sourceId, name: sourceName(window.name), kind: 'window', interactive },
       async capture() {
         await controls?.validate();
         const frame = worker.read().frame;
