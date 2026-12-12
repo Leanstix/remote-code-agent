@@ -2,7 +2,7 @@ import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, serverUrl } from './config.js';
 import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
-import { sourceName, type SharedSource, type SourceInput, type SourceMessage } from './source.js';
+import { sourceName, TemporaryCaptureError, type SharedSource, type SourceInput, type SourceMessage } from './source.js';
 
 export async function share(paneId: string, interactive: boolean) {
   const pane = await selectPane(paneId);
@@ -40,6 +40,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
   const shutdown = () => stop.abort();
   let latest: SourceMessage | undefined;
   let unsent = false;
+  let missed = 0;
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
   console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
@@ -93,10 +94,16 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
               reading = true;
               try {
                 const frame = await source.capture();
+                missed = 0;
                 if (frame) { latest = frame; unsent = true; }
                 // Terminals report only changes, so a screen skipped on a slow link must be sent later.
                 if (unsent && !finished && socket.bufferedAmount < 256_000) { send(latest!); unsent = false; }
               } catch (error) {
+                // A busy workstation must not end sharing while its owner is away.
+                if (error instanceof TemporaryCaptureError && ++missed < 30) {
+                  if (missed === 1) console.error(`Capture delayed. ${error.message}`);
+                  return;
+                }
                 send({ type: 'sources', sources: [] });
                 console.error(`Sharing stopped. ${(error as Error).message}`);
                 stop.abort();
