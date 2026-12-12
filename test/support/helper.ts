@@ -12,6 +12,7 @@ const emit = message => process.stdout.write('REMOTE_CODE:' + JSON.stringify(mes
 const frame = (frameId, extra = {}) => emit({ type: 'frame', frameId, width: 800, height: 600, geometryVersion: 1, jpeg: '/9j/2Q==', ...extra });
 const onInput = handler => require('node:readline').createInterface({ input: process.stdin }).on('line', line => handler(JSON.parse(line)));
 process.stdin.on('end', () => process.exit(0));
+process.stdin.resume(); // Like the real helper, stay running until the agent closes stdin.
 ${body}
 `);
   await chmod(program, 0o755);
