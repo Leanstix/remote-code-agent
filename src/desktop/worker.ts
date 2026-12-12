@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import type { SourceInput } from '../source.js';
+import { stallDetector } from './stall.js';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -41,7 +42,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   let diagnostics = '';
   let failure: Error | undefined;
   let latest: WindowFrame | undefined;
-  let latestAt = 0;
+  const stall = stallDetector();
   let windows: WindowInfo[] | undefined;
   const pending = new Map<string, { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   function fail(error: Error) {
@@ -55,7 +56,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
     try {
       const message: DesktopMessage = JSON.parse(line.slice('REMOTE_CODE:'.length));
       if (message.type === 'error') fail(new Error(message.error));
-      if (message.type === 'frame') { latest = message; latestAt = Date.now(); }
+      if (message.type === 'frame') { latest = message; stall.progress(); }
       if (message.type === 'windows') windows = message.windows;
       if (message.type === 'result') {
         const request = pending.get(message.requestId);
@@ -73,7 +74,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   });
   return {
     read() {
-      if (!portal && latestAt && Date.now() - latestAt > 10_000) fail(new Error('The selected application stopped responding to capture'));
+      if (!portal && stall.stalled()) fail(new Error('The selected application stopped responding to capture'));
       if (failure) throw failure;
       return { windows, frame: latest };
     },
