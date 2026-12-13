@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { configPath, loadConfig } from './config.js';
+import { setupCodexIde } from './assistants/setup-ide.js';
 import { listCodexSessions, shareCodex } from './assistants/codex.js';
 import { listClaudeSessions, shareClaude } from './assistants/claude.js';
 import { pair } from './pair.js';
@@ -16,11 +17,15 @@ try {
     pane: { type: 'string' }, interactive: { type: 'boolean', default: false },
     window: { type: 'string' }, 'keep-unlocked': { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
     'ai-panel': { type: 'boolean' },
-    provider: { type: 'string' }, thread: { type: 'string' }, cwd: { type: 'string' },
+    executable: { type: 'string' }, provider: { type: 'string' }, thread: { type: 'string' }, cwd: { type: 'string' },
   } });
   if (values.pane && values.window) throw new Error('Choose one application window or one terminal pane');
   if (values['keep-unlocked'] && !values.window) throw new Error('--keep-unlocked is for shared windows. Terminals work while the computer is locked.');
   if (positionals[0] === 'pair' && values.server) await pair(values.server);
+  else if (positionals[0] === 'codex-bridge' && values.executable) {
+    const executable = await setupCodexIde(values.executable);
+    console.log(values.json ? JSON.stringify({ executable }) : executable);
+  }
   else if (positionals[0] === 'setup') {
     console.log(`Installed the GNOME add-on ${extensionId} in ${await setupGnome()}`);
     console.log('Log out of your computer and back in once to start it. Shared windows then come to the front by themselves.');

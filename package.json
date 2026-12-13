@@ -30,6 +30,7 @@
     "dist",
     "README.md",
     "scripts/install-desktop.cjs",
+    "scripts/codex-shared.cjs",
     "scripts/panel-picker.html",
     "scripts/panel-picker.js",
     "scripts/panel-preload.cjs",
