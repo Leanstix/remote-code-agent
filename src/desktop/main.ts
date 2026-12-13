@@ -1,5 +1,6 @@
-import { app, desktopCapturer, systemPreferences } from 'electron';
+import { app, desktopCapturer, powerSaveBlocker, systemPreferences } from 'electron';
 import { setTimeout } from 'node:timers/promises';
+import { answerKeepUnlocked } from './awake.js';
 import { boundedJpeg } from './jpeg.js';
 
 const emit = (message: object) => process.stdout.write(`REMOTE_CODE:${JSON.stringify(message)}\n`);
@@ -31,6 +32,11 @@ async function run() {
         catch { stopped = true; app.quit(); }
       }, 750);
       parentCheck.unref();
+      let blocker: number | undefined;
+      answerKeepUnlocked(on => {
+        if (blocker !== undefined) powerSaveBlocker.stop(blocker);
+        blocker = on ? powerSaveBlocker.start('prevent-display-sleep') : undefined;
+      }, process.stdin, emit);
       let frameId = 0;
       while (!stopped) {
         let image;

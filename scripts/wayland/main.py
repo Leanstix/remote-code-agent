@@ -13,6 +13,7 @@ try:
     from input import PortalInput
     from capture import Capture
     from focus import WindowFocus
+    from awake import KeepUnlocked
 except (ImportError, ValueError) as error:
     emit({'type': 'error', 'error': 'Install python3-gi, GStreamer introspection, gstreamer1.0-pipewire, '
           'gstreamer1.0-plugins-good, and a ScreenCast/RemoteDesktop portal backend. ' + str(error)})
@@ -21,6 +22,7 @@ except (ImportError, ValueError) as error:
 session = PortalSession('--interactive' in sys.argv)
 capture = None
 focus = None
+awake = None
 loop = GLib.MainLoop()
 
 
@@ -48,8 +50,13 @@ def input_ready(channel, condition):
         focus.window = message['choose']
         return True
     try:
-        focus.ensure()
-        PortalInput(session).handle(message['input'])
+        if 'keepUnlocked' in message:
+            if message['keepUnlocked'] and focus.locked():
+                raise RuntimeError('Your computer is already locked. Unlock it there first.')
+            awake.set(message['keepUnlocked'])
+        else:
+            focus.ensure()
+            PortalInput(session).handle(message['input'])
         emit({'type': 'result', 'requestId': message['requestId'], 'ok': True})
     except Exception as error:
         emit({'type': 'result', 'requestId': message['requestId'], 'ok': False, 'error': str(error)[:200]})
@@ -73,6 +80,7 @@ shared.identified = False
 try:
     session.open()
     focus = WindowFocus(session.connection)
+    awake = KeepUnlocked(session.connection)
     session.connection.signal_subscribe('org.freedesktop.portal.Desktop', 'org.freedesktop.portal.Session',
         'Closed', session.path, None, Gio.DBusSignalFlags.NONE,
         lambda *_args: failed('The system sharing session closed'))

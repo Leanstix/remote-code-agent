@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { setTimeout } from 'node:timers/promises';
 import { _electron } from 'playwright';
 import jpeg from 'jpeg-js';
@@ -64,6 +65,22 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
       assert.ok(frame, 'A real native application image is required');
       await writeFile(`test-results/${process.platform}-captured.jpg`, Buffer.from(frame.jpeg, 'base64'));
       assert.ok(contrast > 100, 'The captured application must contain visible content');
+    });
+    await t.test('the system is kept from locking only while asked', async () => {
+      const requests = () => process.platform === 'darwin' ? execFileSync('pmset', ['-g', 'assertions'], { encoding: 'utf8' })
+        : process.platform === 'win32' ? execFileSync('powercfg', ['/requests'], { encoding: 'utf8' }) : '';
+      const held = () => process.platform === 'darwin' ? /pid \d+\([^)]*Electron[^)]*\).*PreventUserIdleDisplaySleep/i.test(requests())
+        : /DISPLAY:\s*\r?\n\[PROCESS\][^\r\n]*node\.exe/i.test(requests());
+      const expected = async on => {
+        if (process.platform === 'linux') return; // The virtual display has no session service to ask.
+        for (let attempt = 0; attempt < 20 && held() !== on; attempt++) await setTimeout(100);
+        assert.equal(held(), on, requests());
+      };
+      await expected(false);
+      await worker.keepUnlocked(true); await expected(true);
+      await worker.keepUnlocked(false); await expected(false);
+      await worker.keepUnlocked(true); await expected(true);
+      worker.close(); await expected(false);
     });
     await t.test('click, Unicode multiline text, shortcuts, scroll, and drag', async () => {
       const controls = await windowControls(window.id);

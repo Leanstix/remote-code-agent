@@ -54,6 +54,17 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
     for (const request of pending.values()) { clearTimeout(request.timer); request.reject(error); }
     pending.clear();
   }
+  function request(body: object) {
+    if (failure) return Promise.reject(failure);
+    const requestId = randomUUID();
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(requestId); reject(new Error('Input delivery is unknown. Check the application before retrying.'));
+      }, 25_000);
+      pending.set(requestId, { resolve, reject, timer });
+      child.stdin.write(JSON.stringify({ requestId, ...body }) + '\n');
+    });
+  }
   child.stderr.on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-1000); });
   lines.on('line', line => {
     if (!line.startsWith('REMOTE_CODE:')) return;
@@ -84,17 +95,9 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
       return { windows, choices, frame: latest };
     },
     choose(id: number) { child.stdin.write(JSON.stringify({ choose: id }) + '\n'); },
-    input(input: SourceInput) {
-      if (failure) return Promise.reject(failure);
-      const requestId = randomUUID();
-      return new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => {
-          pending.delete(requestId); reject(new Error('Input delivery is unknown. Check the application before retrying.'));
-        }, 25_000);
-        pending.set(requestId, { resolve, reject, timer });
-        child.stdin.write(JSON.stringify({ requestId, input }) + '\n');
-      });
-    },
+    input: (input: SourceInput) => request({ input }),
+    // Ends by itself when the helper exits, however that happens.
+    keepUnlocked: (on: boolean) => request({ keepUnlocked: on }),
     close() { fail(new Error('Desktop sharing stopped')); child.stdin.end(); child.kill(); lines.close(); },
   };
 }

@@ -44,7 +44,7 @@ class WindowFocus:
     def ensure(self):
         # Anything typed now would go to the password field of the lock screen.
         if self.locked():
-            raise RuntimeError('Your computer is locked, so nothing was sent. Unlock it to use this window, or share a terminal instead.')
+            raise RuntimeError('Your computer is locked, so nothing was sent. Unlock it there to use this window. Shared terminals still work.')
         if self.window is None:
             return
         try:
