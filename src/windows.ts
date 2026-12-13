@@ -7,6 +7,8 @@ import { windowControls } from './desktop/controls.js';
 import { createInterface } from 'node:readline/promises';
 import { isGnome, listGnomeWindows } from './gnome.js';
 import type { Choices } from './desktop/worker.js';
+import { panelRegion } from './desktop/region.js';
+import { selectRegion } from './desktop/select-region.js';
 
 async function waitForDesktop(worker: ReturnType<typeof desktopWorker>, portal = false) {
   for (let attempt = 0; attempt < (portal ? 2400 : 150); attempt++) {
@@ -49,7 +51,7 @@ async function askInTerminal(question: string) {
   try { return await terminal.question(question); } finally { terminal.close(); }
 }
 
-export async function shareWindow(windowId: string, interactive = false, keepUnlocked = false) {
+export async function shareWindow(windowId: string, interactive = false, keepUnlocked = false, select = selectRegion) {
   const focusWindow = /^gnome:(\d+)$/.exec(windowId)?.[1];
   const window = (await listWindows(!!focusWindow)).find(window => window.id === windowId);
   if (!window) throw new Error('Select an exact window ID from remote-code windows');
@@ -61,9 +63,14 @@ export async function shareWindow(windowId: string, interactive = false, keepUnl
   const sourceId = randomUUID();
   const frames = new Map<number, { at: number; width: number; height: number; version?: number }>();
   try {
-    const { choices } = await waitForDesktop(worker, portal);
+    const { choices, frame: initial } = await waitForDesktop(worker, portal);
     const picked = choices && await identifyWindow(choices, process.stdin.isTTY ? askInTerminal : undefined);
     if (picked) worker.choose(picked.id);
+    if (!initial) throw new Error('Wait for the window image before selecting the AI panel.');
+    console.log('Select only the AI chat panel in the local preview, then press Share selected panel.');
+    const panel = panelRegion(initial, await select(initial));
+    // Validate the preview before publishing a source or sending any image to the relay.
+    panel.capture(initial);
     if (keepUnlocked) {
       try { await worker.keepUnlocked(true); }
       catch (error) { keepUnlocked = false; console.error((error as Error).message); }
@@ -71,10 +78,11 @@ export async function shareWindow(windowId: string, interactive = false, keepUnl
     let sent: ReturnType<typeof worker.read>['frame'];
     let validatedAt = 0;
     await shareSource({
-      info: { id: sourceId, name: sourceName(portal ? picked?.title || 'Shared window' : window.name), kind: 'window', interactive, keepUnlocked },
+      info: { id: sourceId, name: sourceName(`AI panel · ${portal ? picked?.title || 'VS Code' : window.name}`), kind: 'window', interactive, keepUnlocked },
       async capture() {
-        const frame = worker.read().frame;
-        if (!frame) return;
+        const original = worker.read().frame;
+        if (!original) return;
+        const frame = panel.capture(original);
         // Repeated captures on a still window keep the displayed frame valid without
         // sending the same JPEG again. Changed geometry always needs a new frame ID.
         const unchanged = sent && (frame.frameId === sent.frameId
@@ -95,13 +103,17 @@ export async function shareWindow(windowId: string, interactive = false, keepUnl
         if (!interactive) throw new Error('This window is shared for viewing');
         if (['pointer', 'scroll', 'drag'].includes(message.type)) {
           const frame = frames.get(message.frameId!);
-          const current = worker.read().frame;
+          const original = worker.read().frame;
+          const current = original && panel.capture(original);
           if (!frame || Date.now() - frame.at > 5000 || frame.width !== current?.width || frame.height !== current?.height
             || frame.version !== current?.geometryVersion) {
             throw new Error('The window image changed or expired. Wait for a current image before tapping.');
           }
         }
-        if (portal) await worker.input(message); else await controls!.input(message);
+        const current = worker.read().frame;
+        if (!current) throw new Error('Wait for a current AI panel image.');
+        const input = panel.input(message, current);
+        if (portal) await worker.input(input); else await controls!.input(input);
       },
       keepUnlocked: on => worker.keepUnlocked(on),
       async close() { worker.close(); },

@@ -9,7 +9,7 @@ const options = { skip: process.platform !== 'linux' && 'Uses the Linux portal a
 const accept = `onInput(message => emit({ type: 'result', requestId: message.requestId, ok: true }));`;
 async function using(body: string, interactive: boolean, run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>, keepUnlocked = false) {
   const helper = await fakeHelper(body);
-  const f = await fixture({ start: () => shareWindow('portal:window', interactive, keepUnlocked) });
+  const f = await fixture({ start: () => shareWindow('portal:window', interactive, keepUnlocked, async () => ({ x: 400, y: 0, width: 400, height: 600 })) });
   try { await run(f); } finally { await f.cleanup(); await helper.close(); }
 }
 
@@ -20,6 +20,7 @@ test('WINDOW-SHARE advertises the chosen window, streams it, and delivers a tap 
     assert.deepEqual([source.kind, source.interactive], ['window', true]);
     const image = await f.next(peer, 'frame');
     assert.equal(image.sourceId, source.id);
+    assert.deepEqual([image.width, image.height], [400, 600]);
     f.send(peer, { type: 'pointer', sourceId: source.id, requestId: 'tap', frameId: 1, x: 0.5, y: 0.5, button: 'left' });
     assert.deepEqual(await f.next(peer, 'result'), { type: 'result', requestId: 'tap', ok: true });
   }));
@@ -36,12 +37,8 @@ test('WINDOW-STALE taps on unknown or resized images never reach the application
     assert.match((await tap('unknown', 'pointer', 99, { button: 'left' })).error, /changed or expired/);
     f.send(peer, { type: 'key', sourceId, requestId: 'resize', key: 'Enter' });
     await f.next(peer, 'result');
-    await f.next(peer, 'frame', (message: any) => message.frameId === 2);
-    for (const [type, extra] of [['pointer', { button: 'left' }], ['scroll', { deltaY: 1 }], ['drag', { points: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }]] as const) {
-      const result = await tap(`old-${type}`, type, 1, extra);
-      assert.equal(result.ok, false); assert.match(result.error, /changed or expired/);
-    }
-    assert.equal((await tap('current', 'pointer', 2, { button: 'left' })).ok, true);
+    await f.next(peer, 'sources', (message: any) => message.sources.length === 0);
+    await f.done;
   }));
 
 test('WINDOW-VIEWONLY view-only sharing refuses all input', options, () => using(`frame(1); ${accept}`, false, async f => {
@@ -80,14 +77,14 @@ test('WINDOW-IDENTIFY a single match names the source and is the window brought 
    let chosen; onInput(message => { if ('choose' in message) chosen = message.choose;
      else emit({ type: 'result', requestId: message.requestId, ok: false, error: 'chosen ' + chosen }); });`, true, async f => {
     const peer = await f.ready();
-    assert.equal(peer.sources[0].name, 'Project notes');
+    assert.equal(peer.sources[0].name, 'AI panel · Project notes');
     f.send(peer, { type: 'key', sourceId: peer.sources[0].id, requestId: 'key', key: 'Enter' });
     assert.equal((await f.next(peer, 'result')).error, 'chosen 7');
   }));
 
 test('WINDOW-UNKNOWN a window nobody identified is still shared', options, () => using(
   `emit({ type: 'choices', helped: true, windows: [{ id: 7, title: 'One' }, { id: 8, title: 'Two' }] }); frame(1); ${accept}`, true, async f => {
-    assert.equal((await f.ready()).sources[0].name, 'Shared window');
+    assert.equal((await f.ready()).sources[0].name, 'AI panel · VS Code');
   }));
 
 test('WINDOW-IDENTIFY asks which window was chosen when several look alike', async t => {

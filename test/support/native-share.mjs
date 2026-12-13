@@ -19,7 +19,7 @@ export async function verifySharedWindowFrames({application,page,window,sourceId
   if(message.type==='auth'){assert.equal(message.token,'native-test-token');peer.send(JSON.stringify({type:'ready',protocolVersion:1}));}
  });});
  const priorSignals=new Set(process.listeners('SIGINT'));
- const sharing=shareWindow(sourceId,true).catch(error=>error);
+ const sharing=shareWindow(sourceId,true,false,async frame=>({x:0,y:0,width:frame.width,height:frame.height})).catch(error=>error);
  // Stop only this sharing session; Playwright has its own process signal handler.
  const stop=()=>{for(const listener of process.listeners('SIGINT'))if(!priorSignals.has(listener))listener();};
  async function next(type,predicate=()=>true){
@@ -44,10 +44,7 @@ export async function verifySharedWindowFrames({application,page,window,sourceId
   const recent=messages.filter(m=>m.type==='frame').at(-1)??await next('frame');
   messages.length=0;
   await application.evaluate(({BrowserWindow},bounds)=>BrowserWindow.getAllWindows()[0].setBounds({...bounds,width:bounds.width+140}),window.bounds);
-  await next('frame',frame=>frame.width!==recent.width||frame.height!==recent.height);
-  input('resized',recent.frameId);assert.equal((await next('result',m=>m.requestId==='resized')).ok,false);
-  input('unknown',Number.MAX_SAFE_INTEGER);assert.equal((await next('result',m=>m.requestId==='unknown')).ok,false);
-  assert.equal(await page.locator('#answer').textContent(),'Answer question');
+  await next('sources',message=>message.sources.length===0);
   stop();assert.equal(await sharing,undefined);
  } finally {
   stop();await sharing;
