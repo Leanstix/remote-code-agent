@@ -2,9 +2,22 @@ import ctypes
 import os
 import sys
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../scripts/wayland'))
 from capture import Capture, CropMeta, Gst, visible_area
+
+
+class CaptureStartup(unittest.TestCase):
+    def test_startup_failure_reports_the_native_error(self):
+        pipeline = Mock()
+        pipeline.set_state.return_value = Gst.StateChangeReturn.FAILURE
+        pipeline.get_bus.return_value.timed_pop_filtered.return_value.parse_error.return_value = (
+            SimpleNamespace(message='stream format negotiation failed'), None)
+        with patch.object(Gst, 'parse_launch', return_value=pipeline):
+            with self.assertRaisesRegex(RuntimeError, 'stream format negotiation failed'):
+                Capture(SimpleNamespace(fd=1, stream=2), Mock(), Mock())
 
 
 class Value:

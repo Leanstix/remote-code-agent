@@ -44,11 +44,13 @@ class Capture:
         self.crop = self.pipeline.get_by_name('crop')
         self.source.get_static_pad('src').add_probe(Gst.PadProbeType.BUFFER, self.measure)
         bus = self.pipeline.get_bus()
+        if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+            message = bus.timed_pop_filtered(200 * Gst.MSECOND, Gst.MessageType.ERROR)
+            detail = f': {message.parse_error()[0].message}' if message else ''
+            raise RuntimeError(f'PipeWire could not start the selected window stream{detail}')
         bus.add_signal_watch()
         bus.connect('message::error', lambda _bus, message: failed(str(message.parse_error()[0])))
         bus.connect('message::eos', lambda *_args: failed('The selected Wayland application closed'))
-        if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-            raise RuntimeError('PipeWire could not start the selected window stream')
 
     def measure(self, pad, info):
         caps = pad.get_current_caps().get_structure(0)
