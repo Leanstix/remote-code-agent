@@ -44,12 +44,22 @@ class FocusTests(unittest.TestCase):
     def test_all_windows_are_offered_when_none_matches(self):
         focus = WindowFocus(desktop(('Editor', 800, 600), ('Browser', 1200, 800)))
         self.assertEqual(self.titles(focus, (333, 444)), ['Editor', 'Browser'])
+        self.assertEqual(focus.candidates((333, 444), exact=True), [])
 
     def test_desktop_without_the_add_on(self):
         focus = WindowFocus(Connection())
         self.assertEqual(focus.candidates((800, 600)), [])
         self.assertFalse(focus.helped)
         focus.ensure()
+
+    def test_chat_window_requires_the_expected_unique_match(self):
+        focus = WindowFocus(desktop(('Chat', 800, 600), ('Editor', 1200, 800)))
+        self.assertEqual(focus.confirm((800, 600), 1)[0]['title'], 'Chat')
+        with self.assertRaisesRegex(RuntimeError, 'detached AI chat window'):
+            focus.confirm((1200, 800), 1)
+        ambiguous = WindowFocus(desktop(('Chat', 800, 600), ('Editor', 800, 600)))
+        with self.assertRaisesRegex(RuntimeError, 'detached AI chat window'):
+            ambiguous.confirm((800, 600), 1)
 
     def test_shared_window_is_brought_forward_before_input(self):
         connection = desktop(('Editor', 800, 600), Activate=('(b)', (True,)))

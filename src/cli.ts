@@ -13,6 +13,7 @@ try {
     server: { type: 'string' }, help: { type: 'boolean' },
     pane: { type: 'string' }, interactive: { type: 'boolean', default: false },
     window: { type: 'string' }, 'keep-unlocked': { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
+    'ai-panel': { type: 'boolean' },
   } });
   if (values.pane && values.window) throw new Error('Choose one application window or one terminal pane');
   if (values['keep-unlocked'] && !values.window) throw new Error('--keep-unlocked is for shared windows. Terminals work while the computer is locked.');
@@ -23,7 +24,7 @@ try {
   }
   else if (positionals[0] === 'panes') console.table(await listPanes());
   else if (positionals[0] === 'windows') {
-    const windows = await listWindows();
+    const windows = await listWindows(values['ai-panel']);
     if (values.json) console.log(JSON.stringify(windows)); else console.table(windows);
   }
   else if (positionals[0] === 'share' && (values.window || values.pane)) {

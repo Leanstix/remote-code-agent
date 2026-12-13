@@ -19,6 +19,15 @@ except (ImportError, ValueError) as error:
           'gstreamer1.0-plugins-good, and a ScreenCast/RemoteDesktop portal backend. ' + str(error)})
     sys.exit(1)
 
+if '--list-windows' in sys.argv:
+    locator = WindowFocus(Gio.bus_get_sync(Gio.BusType.SESSION, None))
+    windows = locator.windows()
+    if not locator.helped:
+        sys.exit(1)
+    print(json.dumps(windows))
+    sys.exit()
+
+expected_window = int(sys.argv[sys.argv.index('--focus-window') + 1]) if '--focus-window' in sys.argv else None
 session = PortalSession('--interactive' in sys.argv)
 capture = None
 focus = None
@@ -65,9 +74,10 @@ def input_ready(channel, condition):
 
 def shared(message):
     # Before the first picture, work out which window the person picked.
-    if message['type'] == 'frame' and session.interactive and not shared.identified:
+    if message['type'] == 'frame' and (session.interactive or expected_window is not None) and not shared.identified:
         shared.identified = True
-        found = focus.candidates(capture.physical_size[2:])
+        size = capture.physical_size[2:]
+        found = focus.candidates(size) if expected_window is None else focus.confirm(size, expected_window)
         if len(found) == 1:
             focus.window = found[0]['id']
         emit({'type': 'choices', 'helped': focus.helped, 'windows': [

@@ -7,6 +7,7 @@ import { _electron } from 'playwright';
 import jpeg from 'jpeg-js';
 import { writeFile } from 'node:fs/promises';
 import { desktopWorker } from '../../dist/desktop/worker.js';
+import { listGnomeWindows } from '../../dist/gnome.js';
 
 test('Wayland native window portal capture and input', {skip: !process.env.REMOTE_CODE_WAYLAND_TESTS, timeout:100_000}, async () => {
  const require = createRequire(import.meta.url);
@@ -15,7 +16,13 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
  try {
   const page=await app.firstWindow();
   await page.getByRole('button',{name:'Answer question'}).waitFor();
-  worker=desktopWorker('capture','portal:window',{interactive:true});
+  let focusWindow;
+  if (process.env.REMOTE_CODE_TEST_DESKTOP === 'gnome') {
+   const target = (await listGnomeWindows()).find(window => window.name === 'Remote Code native controls');
+   assert.ok(target, 'The GNOME add-on must identify the expected window before opening the picker');
+   focusWindow = target.id.slice('gnome:'.length);
+  }
+  worker=desktopWorker('capture','portal:window',{interactive:true,focusWindow});
   if(process.env.REMOTE_CODE_TEST_DESKTOP === 'kde') {
    await assert.rejects(async () => {
     for(let attempt=0;attempt<120;attempt++){worker.read();await setTimeout(100);}

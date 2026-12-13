@@ -24,13 +24,19 @@ class WindowFocus:
         except (GLib.Error, ValueError):
             return []
 
-    def candidates(self, size):
+    def candidates(self, size, exact=False):
         """Windows that could be the shared one: the picker never tells which was chosen."""
         found = self.windows()
         same = [window for window in found if any(
             abs(window['width'] * scale - size[0]) <= 2 and abs(window['height'] * scale - size[1]) <= 2
             for scale in (1, 1.25, 1.5, 1.75, 2, 2.5, 3))]
-        return same or found
+        return same if exact else same or found
+
+    def confirm(self, size, expected):
+        found = self.candidates(size, exact=True)
+        if len(found) != 1 or found[0]['id'] != expected:
+            raise RuntimeError('GNOME could not match the selected image to the detached AI chat window. Select that chat in the picker, or resize it if another window has the same size.')
+        return found
 
     def locked(self):
         for name, path in (('org.gnome.ScreenSaver', '/org/gnome/ScreenSaver'),

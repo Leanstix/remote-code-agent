@@ -5,7 +5,7 @@ import { shareSource } from './share.js';
 import { sourceName } from './source.js';
 import { windowControls } from './desktop/controls.js';
 import { createInterface } from 'node:readline/promises';
-import { isGnome } from './gnome.js';
+import { isGnome, listGnomeWindows } from './gnome.js';
 import type { Choices } from './desktop/worker.js';
 
 async function waitForDesktop(worker: ReturnType<typeof desktopWorker>, portal = false) {
@@ -17,8 +17,8 @@ async function waitForDesktop(worker: ReturnType<typeof desktopWorker>, portal =
   throw new Error('Desktop capture timed out. Check the workstation display and screen-capture permissions.');
 }
 
-export async function listWindows() {
-  if (isWayland()) return [{ id: 'portal:window', name: 'Choose an application window in the system picker' }];
+export async function listWindows(aiPanel = false) {
+  if (isWayland()) return aiPanel ? listGnomeWindows() : [{ id: 'portal:window', name: 'Choose an application window in the system picker' }];
   const worker = desktopWorker('list');
   try { return (await waitForDesktop(worker)).windows!; }
   finally { worker.close(); }
@@ -50,12 +50,14 @@ async function askInTerminal(question: string) {
 }
 
 export async function shareWindow(windowId: string, interactive = false, keepUnlocked = false) {
-  const window = (await listWindows()).find(window => window.id === windowId);
+  const focusWindow = /^gnome:(\d+)$/.exec(windowId)?.[1];
+  const window = (await listWindows(!!focusWindow)).find(window => window.id === windowId);
   if (!window) throw new Error('Select an exact window ID from remote-code windows');
-  const portal = windowId === 'portal:window';
+  const portal = windowId === 'portal:window' || !!focusWindow;
   const controls = interactive && !portal ? await windowControls(windowId) : undefined;
-  if (portal) console.log('Choose a window in the system picker, then press Share.' + (interactive ? ' Turn on "Allow Remote Interaction" there so clicks and typing work.' : ''));
-  const worker = desktopWorker('capture', windowId, { interactive });
+  if (portal) console.log((focusWindow ? `Choose the detached AI chat window “${sourceName(window.name)}” in the system picker, then press Share.`
+    : 'Choose a window in the system picker, then press Share.') + (interactive ? ' Turn on "Allow Remote Interaction" there so clicks and typing work.' : ''));
+  const worker = desktopWorker('capture', portal ? 'portal:window' : windowId, { interactive, focusWindow });
   const sourceId = randomUUID();
   const frames = new Map<number, { at: number; width: number; height: number; version?: number }>();
   try {

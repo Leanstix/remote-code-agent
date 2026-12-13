@@ -20,7 +20,7 @@ type DesktopMessage = WindowFrame | { type: 'windows'; windows: WindowInfo[] } |
 
 export const isWayland = () => process.platform === 'linux' && !!(process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland');
 
-export function desktopWorker(mode: 'list' | 'capture', windowId?: string, options: { interactive?: boolean } = {}) {
+export function desktopWorker(mode: 'list' | 'capture', windowId?: string, options: { interactive?: boolean; focusWindow?: string } = {}) {
   const portal = windowId === 'portal:window';
   if (process.platform === 'linux' && !portal) {
     if (isWayland()) throw new Error('Use portal:window to choose a Wayland application in the system picker');
@@ -35,7 +35,8 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   delete env.ELECTRON_RUN_AS_NODE;
   const profile = portal ? undefined : mkdtempSync(join(tmpdir(), 'remote-code-desktop-'));
   const args = portal
-    ? ['-u', fileURLToPath(new URL('../../scripts/wayland/main.py', import.meta.url)), ...(options.interactive ? ['--interactive'] : [])]
+    ? ['-u', fileURLToPath(new URL('../../scripts/wayland/main.py', import.meta.url)),
+      ...(options.interactive ? ['--interactive'] : []), ...(options.focusWindow ? ['--focus-window', options.focusWindow] : [])]
     : [fileURLToPath(new URL(nativeWindows ? '../../dist/desktop/windows-worker.js' : '../../dist/desktop/main.js', import.meta.url)), mode, windowId ?? '', String(process.pid), profile!];
   const child = spawn(executable, args, {
     stdio: ['pipe', 'pipe', 'pipe'], env, windowsHide: true,
