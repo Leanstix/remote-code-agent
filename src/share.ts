@@ -136,7 +136,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) });
             } finally { writing = false; }
-            if (source.info.kind === 'terminal') {
+            if (source.info.kind !== 'window') {
               // Show what the input did without waiting for the next terminal poll.
               for (const timer of soon.splice(0)) clearTimeout(timer);
               for (const delay of [150, 450]) soon.push(globalThis.setTimeout(() => void update?.(), delay));

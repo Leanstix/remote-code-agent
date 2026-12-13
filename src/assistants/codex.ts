@@ -1,0 +1,126 @@
+import { randomUUID } from 'node:crypto';
+import { CodexConnection } from './rpc.js';
+import { shareSource } from '../share.js';
+import { sourceName, type SharedSource } from '../source.js';
+
+export async function listCodexSessions(cwd?: string) {
+  const rpc = await new CodexConnection().open();
+  try {
+    const result = await rpc.call('thread/list', { limit: 100, sourceKinds: ['vscode', 'cli', 'appServer'], ...(cwd ? { cwd } : {}) });
+    return result.data.map((thread: any) => ({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: thread.cwd, status: thread.status?.type }));
+  } finally { rpc.close(); }
+}
+
+export function codexSource(rpc: CodexConnection, selected: string, cwd: string): SharedSource {
+  const sourceId = randomUUID();
+  let threadId = selected;
+  let previous = '';
+  let draft = '';
+  let activeTurn: string | undefined;
+  let lastError = '';
+  let resumed = false;
+  const streaming = new Map<string, string>();
+  const requests = new Map<string, { id: number | string; method: string; params: any }>();
+  rpc.onMessage = message => {
+    const params = message.params;
+    if (!params || params.threadId !== threadId) return;
+    if (message.method === 'turn/started') activeTurn = params.turn.id;
+    if (message.method === 'turn/completed') {
+      activeTurn = undefined;
+      if (params.turn.error) lastError = params.turn.error.message;
+    }
+    if (message.method === 'item/agentMessage/delta' || message.method === 'item/commandExecution/outputDelta') {
+      streaming.set(params.itemId, ((streaming.get(params.itemId) ?? '') + params.delta).slice(-30_000));
+    }
+    if (message.method === 'item/completed') streaming.delete(params.item.id);
+    if (message.method === 'error') lastError = params.error?.message || 'Codex reported a turn error.';
+    if (message.id !== undefined && message.method) requests.set(String(message.id), { id: message.id, method: message.method, params });
+    if (message.method === 'serverRequest/resolved') requests.delete(String(params.requestId));
+  };
+  async function thread() {
+    if (threadId === 'new') {
+      const result = await rpc.call('thread/start', { cwd });
+      threadId = result.thread.id; resumed = true;
+    }
+    const result = await rpc.call('thread/read', { threadId, includeTurns: true });
+    return result.thread;
+  }
+  function itemText(item: any): string {
+    if (item.type === 'userMessage') return 'You\n' + item.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('\n');
+    if (item.type === 'agentMessage') return 'Codex\n' + item.text;
+    if (item.type === 'commandExecution') return '$ ' + item.command + '\n' + (item.aggregatedOutput || item.status);
+    if (item.type === 'fileChange') return 'File changes\n' + (item.changes ?? []).map((change: any) => change.path + '\n' + (change.diff ?? '')).join('\n');
+    if (item.type === 'mcpToolCall') return 'Tool ' + item.server + '/' + item.tool + ' · ' + item.status;
+    return '';
+  }
+  return {
+    info: { id: sourceId, name: sourceName('Codex · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true },
+    async capture() {
+      const current = await thread();
+      const turns = current.turns ?? [];
+      activeTurn = turns.find((turn: any) => turn.status === 'inProgress')?.id;
+      const sections = turns.slice(-25).flatMap((turn: any) => [
+        ...turn.items.map(itemText).filter(Boolean),
+        ...(turn.error ? ['Error\n' + turn.error.message] : []),
+      ]);
+      for (const [id, request] of requests) {
+        const p = request.params;
+        if (request.method === 'item/tool/requestUserInput') {
+          sections.push('Question ' + id + '\n' + JSON.stringify(p.questions) + '\nReply /answer ' + id + ' {"question-id":["answer"]}');
+        } else sections.push('Approval ' + id + '\n' + (p.command || p.reason || request.method) + '\n/approve ' + id + ' or /decline ' + id);
+      }
+      const partial = [...streaming].filter(([id]) => !turns.some((turn: any) => turn.items.some((item: any) => item.id === id && itemText(item)))).map(([, text]) => text);
+      const text = [current.name || 'Codex conversation', 'Session ' + threadId, activeTurn ? 'Working…' : 'Ready for a follow-up', ...sections, ...partial,
+        lastError, draft ? 'Draft\n' + draft : '', 'Commands /new · /stop'].filter(Boolean).join('\n\n').slice(-65_536);
+      if (text === previous) return;
+      previous = text;
+      return { type: 'screen', sourceId, text };
+    },
+    async input(message) {
+      if (message.type === 'key') {
+        if (message.key === 'C-c' || message.key === 'Escape') { if (activeTurn) await rpc.call('turn/interrupt', { threadId, turnId: activeTurn }); return; }
+        if (message.key === 'Backspace') { draft = [...draft].slice(0, -1).join(''); return; }
+        if (message.key !== 'Enter') throw new Error('Use the message box to send a follow-up.');
+      } else if (message.type !== 'input') throw new Error('This AI session accepts text.');
+      if (message.type === 'input') draft = message.enter ? message.text ?? '' : draft + (message.text ?? '');
+      if (message.type === 'input' && !message.enter) return;
+      const text = draft.trim();
+      if (!text) return;
+      if (text === '/new') { threadId = 'new'; resumed = false; requests.clear(); lastError = ''; draft = ''; await thread(); return; }
+      if (text === '/stop') { if (activeTurn) await rpc.call('turn/interrupt', { threadId, turnId: activeTurn }); draft = ''; return; }
+      const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
+      if (decision) {
+        const request = requests.get(decision[2]);
+        if (!request) throw new Error('That request has already been resolved.');
+        if (decision[1] === 'answer') {
+          if (request.method !== 'item/tool/requestUserInput') throw new Error('This is an approval request.');
+          const values = JSON.parse(decision[3] ?? '{}');
+          const answers: Record<string, { answers: string[] }> = {};
+          for (const question of request.params.questions) {
+            if (!Array.isArray(values[question.id]) || !values[question.id].every((value: unknown) => typeof value === 'string')) throw new Error('Provide an answer for ' + question.id);
+            answers[question.id] = { answers: values[question.id] };
+          }
+          rpc.answer(request.id, { answers });
+        } else {
+          if (!['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(request.method)) throw new Error('Respond to this request in VS Code.');
+          rpc.answer(request.id, { decision: decision[1] === 'approve' ? 'accept' : 'decline' });
+        }
+        requests.delete(decision[2]); draft = ''; return;
+      }
+      if (!resumed) { await rpc.call('thread/resume', { threadId }); resumed = true; }
+      if (activeTurn) throw new Error('Codex is working. Wait for the response or send /stop.');
+      await rpc.call('turn/start', { threadId, input: [{ type: 'text', text }] });
+      draft = ''; lastError = '';
+    },
+    async close() { rpc.close(); },
+  };
+}
+
+export async function shareCodex(threadId: string, cwd = process.cwd()) {
+  const rpc = await new CodexConnection().open();
+  const source = codexSource(rpc, threadId, cwd);
+  try {
+    await source.capture();
+    await shareSource(source);
+  } finally { await source.close(); }
+}

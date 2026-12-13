@@ -1,7 +1,7 @@
 export type SourceInfo = {
   id: string;
   name: string;
-  kind: 'terminal' | 'window';
+  kind: 'terminal' | 'window' | 'chat';
   interactive: boolean;
   // Set only where the workstation can be kept from locking itself.
   keepUnlocked?: boolean;
