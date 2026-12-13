@@ -5,6 +5,10 @@ export type SourceInfo = {
   interactive: boolean;
   // Set only where the workstation can be kept from locking itself.
   keepUnlocked?: boolean;
+  aiWorkspace?: boolean;
+  workspaceId?: string;
+  provider?: 'codex' | 'claude';
+  sessionId?: string;
 };
 
 // The relay rejects longer names, and assistants often put long task summaries in terminal titles.
@@ -33,7 +37,13 @@ export class TemporaryCaptureError extends Error {}
 export type SharedSource = {
   info: SourceInfo;
   capture(): Promise<SourceMessage | undefined>;
-  input(message: SourceInput): Promise<void>;
+  input(message: SourceInput): Promise<void | { openedSourceId: string }>;
   keepUnlocked?(on: boolean): Promise<void>;
+  close(): Promise<void>;
+};
+
+export type SourceCollection = {
+  sources(): SharedSource[];
+  remove?(id: string): Promise<void>;
   close(): Promise<void>;
 };

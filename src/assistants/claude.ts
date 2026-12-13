@@ -73,7 +73,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
   }
   await history();
   const source: SharedSource = {
-    info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true },
+    info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'claude', sessionId },
     async capture() {
       const text = ['Claude Code', 'Session ' + sessionId, active ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
         ...[...approvals].map(([id, p]) => 'Approval ' + id + '\n' + p.tool_name + '\n' + JSON.stringify(p.input) + '\n/approve ' + id + ' or /decline ' + id),
@@ -90,7 +90,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       const text = message.text?.trim();
       if (!text) return;
       if (text === '/stop') { child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return; }
-      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); output = partial = failure = ''; approvals.clear(); return; }
+      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); source.info.sessionId = sessionId; output = partial = failure = ''; approvals.clear(); return; }
       const decision = /^\/(approve|decline) (\S+)$/.exec(text);
       if (decision) {
         const request = approvals.get(decision[2]);

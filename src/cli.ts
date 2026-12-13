@@ -3,6 +3,7 @@ import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { configPath, loadConfig } from './config.js';
 import { setupCodexIde } from './assistants/setup-ide.js';
+import { shareAIWorkspace } from './assistants/workspace.js';
 import { listCodexSessions, shareCodex } from './assistants/codex.js';
 import { listClaudeSessions, shareClaude } from './assistants/claude.js';
 import { pair } from './pair.js';
@@ -17,6 +18,7 @@ try {
     pane: { type: 'string' }, interactive: { type: 'boolean', default: false },
     window: { type: 'string' }, 'keep-unlocked': { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
     'ai-panel': { type: 'boolean' },
+    'ai-workspace': { type: 'boolean' },
     executable: { type: 'string' }, provider: { type: 'string' }, thread: { type: 'string' }, cwd: { type: 'string' },
   } });
   if (values.pane && values.window) throw new Error('Choose one application window or one terminal pane');
@@ -26,6 +28,7 @@ try {
     const executable = await setupCodexIde(values.executable);
     console.log(values.json ? JSON.stringify({ executable }) : executable);
   }
+  else if (positionals[0] === 'share' && values['ai-workspace']) await shareAIWorkspace(resolve(values.cwd ?? process.cwd()));
   else if (positionals[0] === 'setup') {
     console.log(`Installed the GNOME add-on ${extensionId} in ${await setupGnome()}`);
     console.log('Log out of your computer and back in once to start it. Shared windows then come to the front by themselves.');
@@ -63,6 +66,7 @@ try {
     console.log('remote-code pair --server https://your-server.example');
     console.log('remote-code setup   (GNOME on Wayland: lets shared windows come to the front)');
     console.log('remote-code sessions --provider codex [--json]');
+    console.log('remote-code share --ai-workspace [--cwd /path/to/project]');
     console.log('remote-code share --provider codex --thread <session-id|new>');
     console.log('remote-code share --provider claude --thread <session-id|new>');
     console.log('remote-code panes');

@@ -2,7 +2,7 @@ import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { loadConfig, serverUrl } from './config.js';
 import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
-import { sourceName, TemporaryCaptureError, type SharedSource, type SourceInput, type SourceMessage } from './source.js';
+import { sourceName, TemporaryCaptureError, type SharedSource, type SourceCollection, type SourceInput, type SourceMessage } from './source.js';
 
 export async function share(paneId: string, interactive: boolean) {
   const pane = await selectPane(paneId);
@@ -33,6 +33,10 @@ export type ShareTiming = { handshake: number; heartbeat: number; reconnect: num
 const defaultTiming: ShareTiming = { handshake: 20_000, heartbeat: 15_000, reconnect: 5000, closing: 2000 };
 
 export async function shareSource(source: SharedSource, options: Partial<ShareTiming> = {}) {
+  return shareSources({ sources: () => [source], close: () => source.close() }, options);
+}
+
+export async function shareSources(collection: SourceCollection, options: Partial<ShareTiming> = {}) {
   const timing = { ...defaultTiming, ...options };
   const config = await loadConfig();
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
@@ -40,13 +44,15 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
   // Identifies this process so reconnecting never disconnects other shared sessions.
   const instance = randomUUID();
   const shutdown = () => stop.abort();
-  let latest: SourceMessage | undefined;
-  let unsent = false;
-  let missed = 0;
+  const latest = new Map<string, SourceMessage>();
+  const unsent = new Set<string>();
+  const missed = new Map<string, number>();
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
-  if (source.info.keepUnlocked) console.log(unlockedNotice);
-  console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
+  for (const source of collection.sources()) {
+    if (source.info.keepUnlocked) console.log(unlockedNotice);
+    console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
+  }
   try {
     while (!stop.signal.aborted) {
       const socket = new WebSocket(url);
@@ -59,7 +65,14 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
       let heartbeat: ReturnType<typeof setInterval> | undefined;
       let awaitingPong = false;
       let reading = false;
-      let writing = false;
+      const writing = new Set<string>();
+      let published = '';
+      const publish = () => {
+        const sources = collection.sources().map(source => source.info);
+        const snapshot = JSON.stringify(sources);
+        if (snapshot !== published) { send({ type: 'sources', sources }); published = snapshot; }
+        for (const id of latest.keys()) if (!sources.some(source => source.id === id)) { latest.delete(id); unsent.delete(id); }
+      };
       let revoked: string | undefined;
       let ready = false;
       let closed!: () => void;
@@ -91,51 +104,58 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
               }, timing.heartbeat);
             }
             console.log('Connected to relay.');
-            send({ type: 'sources', sources: [source.info] });
-            if (latest) send(latest);
-            unsent = false;
+            publish();
+            for (const frame of latest.values()) send(frame);
+            unsent.clear();
             update = async () => {
               if (reading || finished || stop.signal.aborted) return;
               reading = true;
-              try {
+              try { for (const source of collection.sources()) { try {
                 const frame = await source.capture();
-                missed = 0;
-                if (frame) { latest = frame; unsent = true; }
+                missed.delete(source.info.id);
+                if (frame) { latest.set(source.info.id, frame); unsent.add(source.info.id); }
+                publish();
                 // Terminals report only changes, so a screen skipped on a slow link must be sent later.
-                if (unsent && !finished && socket.bufferedAmount < 256_000) { send(latest!); unsent = false; }
+                if (unsent.has(source.info.id) && !finished && socket.bufferedAmount < 256_000) { send(latest.get(source.info.id)!); unsent.delete(source.info.id); }
               } catch (error) {
                 // A busy workstation must not end sharing while its owner is away.
-                if (error instanceof TemporaryCaptureError && ++missed < 30) {
-                  if (missed === 1) console.error(`Capture delayed. ${error.message}`);
-                  return;
+                const count = (missed.get(source.info.id) ?? 0) + 1;
+                missed.set(source.info.id, count);
+                if (error instanceof TemporaryCaptureError && count < 30) {
+                  if (count === 1) console.error(`Capture delayed. ${error.message}`);
+                  continue;
                 }
+                if (collection.remove) { await collection.remove(source.info.id); publish(); console.error(`Session closed. ${(error as Error).message}`); continue; }
                 send({ type: 'sources', sources: [] });
                 console.error(`Sharing stopped. ${(error as Error).message}`);
                 stop.abort();
-              } finally { reading = false; }
+              } } } finally { reading = false; }
             };
             // Window frames already come from an independent capture worker. Relay the latest
             // picture promptly, while staying below the relay's 100 updates per 10 seconds.
-            timer = setInterval(update, source.info.kind === 'window' ? 150 : 1000);
-            if (source.info.kind === 'window') void update();
+            timer = setInterval(update, collection.sources().some(source => source.info.kind === 'window') ? 150 : 1000);
+            void update();
           } else if (['input', 'key', 'pointer', 'scroll', 'drag', 'keepUnlocked'].includes(message.type)) {
-            if (!ready || stop.signal.aborted || !source.info.interactive || message.sourceId !== source.info.id || writing) {
+            const source = collection.sources().find(source => source.info.id === message.sourceId);
+            if (!ready || stop.signal.aborted || !source?.info.interactive || writing.has(source.info.id)) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
               return;
             }
-            writing = true;
+            writing.add(source.info.id);
             try {
+              let result: void | { openedSourceId: string } = undefined;
               if (message.type === 'keepUnlocked') {
                 if (!source.keepUnlocked || typeof message.on !== 'boolean') throw new Error('This source cannot keep the computer unlocked');
                 await source.keepUnlocked(message.on);
                 source.info.keepUnlocked = message.on;
-                send({ type: 'sources', sources: [source.info] });
+                publish();
                 console.log(message.on ? unlockedNotice : 'The computer can lock itself again.');
-              } else await source.input(message as SourceInput);
-              send({ type: 'result', requestId: message.requestId, ok: true });
+              } else result = await source.input(message as SourceInput);
+              publish();
+              send({ type: 'result', requestId: message.requestId, ok: true, ...result });
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) });
-            } finally { writing = false; }
+            } finally { writing.delete(source.info.id); }
             if (source.info.kind !== 'window') {
               // Show what the input did without waiting for the next terminal poll.
               for (const timer of soon.splice(0)) clearTimeout(timer);
@@ -162,7 +182,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
       }
     }
   } finally {
-    try { await source.close(); }
+    try { await collection.close(); }
     finally {
       process.removeListener('SIGINT', shutdown);
       process.removeListener('SIGTERM', shutdown);

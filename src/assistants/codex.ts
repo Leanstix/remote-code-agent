@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { connectCodexSession } from './ide-servers.js';
 import { CodexConnection } from './rpc.js';
 import { shareSource } from '../share.js';
-import { sourceName, type SharedSource } from '../source.js';
+import { sourceName, type SharedSource, type SourceInfo } from '../source.js';
 
 export async function listCodexSessions(cwd?: string) {
   const rpc = await new CodexConnection().open();
@@ -14,6 +14,7 @@ export async function listCodexSessions(cwd?: string) {
 
 export function codexSource(rpc: CodexConnection, selected: string, cwd: string, connect = connectCodexSession): SharedSource {
   const sourceId = randomUUID();
+  const info: SourceInfo = { id: sourceId, name: sourceName('Codex · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'codex', ...(selected !== 'new' ? { sessionId: selected } : {}) };
   let threadId = selected;
   let previous = '';
   let draft = '';
@@ -45,6 +46,7 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
     if (threadId === 'new') {
       const result = await rpc.call('thread/start', { cwd });
       threadId = result.thread.id; resumed = true;
+      info.sessionId = threadId;
     }
     const result = await rpc.call('thread/read', { threadId, includeTurns: true });
     return result.thread;
@@ -58,9 +60,10 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
     return '';
   }
   return {
-    info: { id: sourceId, name: sourceName('Codex · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true },
+    info,
     async capture() {
       const current = await thread();
+      if (current.name) info.name = sourceName('Codex · ' + current.name);
       const turns = current.turns ?? [];
       activeTurn = turns.find((turn: any) => turn.status === 'inProgress')?.id;
       const sections = turns.slice(-25).flatMap((turn: any) => [
@@ -137,7 +140,6 @@ export async function shareCodex(threadId: string, cwd = process.cwd()) {
   const rpc = await connectCodexSession(threadId);
   const source = codexSource(rpc, threadId, cwd);
   try {
-    await source.capture();
     await shareSource(source);
   } finally { await source.close(); }
 }
