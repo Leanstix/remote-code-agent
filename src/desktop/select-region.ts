@@ -16,7 +16,7 @@ export async function selectRegion(frame: WindowFrame): Promise<Region> {
     return await new Promise<Region>((resolve, reject) => {
       const env = { ...process.env };
       delete env.ELECTRON_RUN_AS_NODE;
-      const child = spawn(require('electron'), [fileURLToPath(new URL('./region-picker.js', import.meta.url)), profile, preview], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(require('electron'), [fileURLToPath(new URL('../../scripts/panel-window.cjs', import.meta.url)), profile, preview], { env, stdio: ['pipe', 'pipe', 'pipe'] });
       let output = '';
       let error = '';
       child.stdout.on('data', chunk => { output += chunk; });
