@@ -5,7 +5,7 @@ import { saveConfig, serverUrl } from './config.js';
 class TemporaryPairingError extends Error {}
 export const workstationName = (value = hostname()) => value.trim().slice(0, 80) || 'Workstation';
 
-export async function pair(server: string, interval = 5000) {
+export async function pair(server: string, chosen?: string, interval = 5000) {
   server = serverUrl(server);
   async function post(path: string, body: object) {
     let response: Response;
@@ -22,7 +22,7 @@ export async function pair(server: string, interval = 5000) {
     if (response.ok || response.status === 429 || response.status >= 500) throw new TemporaryPairingError(message);
     throw new Error(message);
   }
-  const name = workstationName();
+  const name = workstationName(chosen?.trim() || undefined);
   const request = await post('/v1/pairings', { name });
   console.log(`Sign in on the Remote Code website and approve workstation ${name}.`);
   console.log(`Pairing code: ${request.code}`);

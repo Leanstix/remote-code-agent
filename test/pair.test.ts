@@ -36,7 +36,7 @@ async function fixture(t: TestContext, statuses: Reply[], created: Reply = { sta
     await rm(directory, { recursive: true, force: true });
   });
   const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  return { origin, requests, output, run: () => pair(origin, 1), saved: () => access(process.env.REMOTE_CODE_CONFIG!).then(() => true, () => false) };
+  return { origin, requests, output, run: (name?: string) => pair(origin, name, 1), saved: () => access(process.env.REMOTE_CODE_CONFIG!).then(() => true, () => false) };
 }
 
 test('PAIR-SUCCESS waits for approval and saves the device credential', async t => {
@@ -81,13 +81,19 @@ test('PAIR-DEADLINE stops after ten minutes by the local clock', async t => {
 test('PAIR-START an unreachable or non-API server fails with a readable message', async t => {
   const f = await fixture(t, [pending], { status: 404, raw: '<html>Not found</html>' });
   await assert.rejects(f.run(), /unexpected response \(404\)/);
-  await assert.rejects(pair('http://127.0.0.1:1', 1), /Could not reach http:\/\/127\.0\.0\.1:1/);
+  await assert.rejects(pair('http://127.0.0.1:1', undefined, 1), /Could not reach http:\/\/127\.0\.0\.1:1/);
 });
 
 test('PAIR-ORIGIN insecure servers are refused before any request', async () => {
-  await assert.rejects(pair('http://relay.example', 1), /Use HTTPS/);
+  await assert.rejects(pair('http://relay.example', undefined, 1), /Use HTTPS/);
 });
 
 for (const [value, expected] of [['office', 'office'], ['x'.repeat(200), 'x'.repeat(80)], ['  ', 'Workstation'], ['', 'Workstation']]) {
   test(`PAIR-NAME converts hostname ${JSON.stringify(value).slice(0, 12)} into an accepted name`, () => { assert.equal(workstationName(value), expected); });
 }
+
+test('PAIR-NAME uses the name chosen for this computer', async t => {
+  const f = await fixture(t, [approved]);
+  await f.run('  Office desk ');
+  assert.equal(f.requests[0].body.name, 'Office desk');
+});

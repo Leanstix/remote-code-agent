@@ -1,3 +1,5 @@
+import type { Waiting } from './assistants/conversation.js';
+
 export type SourceInfo = {
   id: string;
   name: string;
@@ -9,6 +11,8 @@ export type SourceInfo = {
   workspaceId?: string;
   provider?: 'codex' | 'claude';
   sessionId?: string;
+  status?: 'working' | 'ready';
+  waiting?: Waiting[];
 };
 
 // The relay rejects longer names, and assistants often put long task summaries in terminal titles.

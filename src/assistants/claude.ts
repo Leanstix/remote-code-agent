@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
+import { approval, listed, question, recent, toolStep, type Entry } from './conversation.js';
 
 export async function claudeExecutable() {
   if (process.env.REMOTE_CODE_CLAUDE) return process.env.REMOTE_CODE_CLAUDE;
@@ -19,6 +20,18 @@ function contentText(content: any): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content.map(part => part.type === 'text' ? part.text : part.type === 'tool_use' ? 'Tool ' + part.name + '\n' + JSON.stringify(part.input) : part.type === 'tool_result' ? contentText(part.content) : '').filter(Boolean).join('\n');
+}
+// A transcript line can hold several things: words, tool calls, and the results of earlier calls.
+function entriesFrom(type: string, content: any): Entry[] {
+  const who = type === 'user' ? 'you' : 'assistant';
+  if (typeof content === 'string') return content ? [{ who, text: content }] : [];
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part): Entry[] => {
+    if (part.type === 'text' && part.text) return [{ who, text: part.text }];
+    if (part.type === 'tool_use') { const step = toolStep(part.name, part.input); return [{ who: 'step', text: step.title, detail: step.detail }]; }
+    if (part.type === 'tool_result') { const text = contentText(part.content); return text ? [{ who: 'step', text: 'Result', detail: text }] : []; }
+    return [];
+  });
 }
 async function readTranscript(path: string) {
   const file = await open(path, 'r').catch(() => undefined);
@@ -57,30 +70,50 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
   let partial = '';
   let failure = '';
   const approvals = new Map<string, any>();
+  let entries: Entry[] = [];
+  let title = '';
+  const asking = (request: any) => request.tool_name === 'AskUserQuestion' && Array.isArray(request.input?.questions);
+  const waiting = () => listed([...approvals].map(([id, request]) => {
+    if (asking(request)) return question(id, request.input.questions.map((item: any) => ({ id: item.question, question: item.question,
+      options: (item.options ?? []).map((option: any) => option.label), ...(item.multiSelect ? { many: true } : {}) })));
+    const step = toolStep(request.tool_name, request.input);
+    return approval(id, step.ask, [step.detail, request.input?.description].filter(Boolean).join('\n'));
+  }));
   async function history() {
     const text = await readTranscript(join(projectDirectory(cwd), sessionId + '.jsonl'));
     const sections: string[] = [];
+    entries = [];
     for (const line of text.split('\n')) {
       try {
         const entry = JSON.parse(line);
         if (['user', 'assistant'].includes(entry.type) && !entry.isMeta) {
           const value = contentText(entry.message?.content);
+          entries.push(...entriesFrom(entry.type, entry.message?.content));
           if (value) sections.push((entry.type === 'user' ? 'You' : 'Claude Code') + '\n' + value);
         }
       } catch {}
     }
     output = sections.join('\n\n').slice(-60_000);
+    title = entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
+    entries = recent(entries);
   }
   await history();
   const source: SharedSource = {
     info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'claude', sessionId },
     async capture() {
+      source.info.status = active ? 'working' : 'ready';
+      source.info.waiting = waiting();
+      // Until something is asked, the project's name is the only thing to call it.
+      title ||= entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
+      if (title) source.info.name = sourceName('Claude Code · ' + title);
       const text = ['Claude Code', 'Session ' + sessionId, active ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
-        ...[...approvals].map(([id, p]) => 'Approval ' + id + '\n' + p.tool_name + '\n' + JSON.stringify(p.input) + '\n/approve ' + id + ' or /decline ' + id),
+        ...[...approvals].map(([id, p]) => asking(p) ? 'Question ' + id + '\n' + JSON.stringify(p.input.questions) + '\nReply /answer ' + id + ' {"question":["answer"]}'
+          : 'Approval ' + id + '\n' + p.tool_name + '\n' + JSON.stringify(p.input) + '\n/approve ' + id + ' or /decline ' + id),
         'Commands /new · /stop'].filter(Boolean).join('\n\n').slice(-65_536);
       if (text === previous) return;
       previous = text;
-      return { type: 'screen', sourceId, text };
+      return { type: 'screen', sourceId, text, messages: recent([...entries, ...(partial ? [{ who: 'assistant' as const, text: partial }] : []),
+        ...(failure ? [{ who: 'step' as const, text: 'Problem', detail: failure }] : [])]) };
     },
     async input(message) {
       if (message.type === 'key' && (message.key === 'C-c' || message.key === 'Escape')) {
@@ -90,13 +123,23 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       const text = message.text?.trim();
       if (!text) return;
       if (text === '/stop') { child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return; }
-      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); source.info.sessionId = sessionId; output = partial = failure = ''; approvals.clear(); return; }
-      const decision = /^\/(approve|decline) (\S+)$/.exec(text);
+      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
       if (decision) {
         const request = approvals.get(decision[2]);
         if (!request || !child) throw new Error('That request is no longer pending.');
+        if (decision[1] === 'answer') {
+          if (!asking(request)) throw new Error('This is an approval request.');
+          const values = JSON.parse(decision[3] ?? '{}');
+          const answers: Record<string, string> = {};
+          for (const { question: asked } of request.input.questions) {
+            if (!Array.isArray(values[asked]) || !values[asked].length || !values[asked].every((value: unknown) => typeof value === 'string')) throw new Error('Provide an answer for ' + asked);
+            answers[asked] = values[asked].join(', ');
+          }
+          request.input = { ...request.input, answers };
+        }
         child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: decision[2],
-          response: decision[1] === 'approve' ? { behavior: 'allow', updatedInput: request.input } : { behavior: 'deny', message: 'Declined remotely' } } }) + '\n');
+          response: decision[1] !== 'decline' ? { behavior: 'allow', updatedInput: request.input } : { behavior: 'deny', message: 'Declined remotely' } } }) + '\n');
         approvals.delete(decision[2]); return;
       }
       if (active) throw new Error('Claude Code is working. Wait for its response or send /stop.');
@@ -114,10 +157,11 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
           try {
             const event = JSON.parse(line);
             if (event.type === 'control_request' && event.request?.subtype === 'can_use_tool') approvals.set(event.request_id, event.request);
-            if (event.type === 'assistant') { const text = contentText(event.message?.content); if (text) output = (output + '\n\nClaude Code\n' + text).slice(-60_000); partial = ''; }
+            if (event.type === 'assistant') { const text = contentText(event.message?.content); if (text) output = (output + '\n\nClaude Code\n' + text).slice(-60_000); entries = recent([...entries, ...entriesFrom('assistant', event.message?.content)]); partial = ''; }
             if (event.type === 'user' && Array.isArray(event.message?.content)) {
               const text = contentText(event.message.content.filter((part: any) => part.type === 'tool_result'));
               if (text) output = (output + '\n\nTool result\n' + text).slice(-60_000);
+              entries = recent([...entries, ...entriesFrom('user', event.message.content.filter((part: any) => part.type === 'tool_result'))]);
             }
             if (event.type === 'stream_event' && event.event?.delta?.type === 'text_delta') partial = (partial + event.event.delta.text).slice(-20_000);
             if (event.type === 'result') { active = false; partial = ''; approvals.clear(); if (event.is_error) failure = event.result || event.errors?.join('\n') || 'Claude Code turn failed.'; }
@@ -127,6 +171,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       }
       active = true; partial = failure = '';
       output = (output + '\n\nYou\n' + text).slice(-60_000);
+      entries = recent([...entries, { who: 'you', text }]);
       child.stdin.write(JSON.stringify({ type: 'user', session_id: sessionId, message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n');
     },
     async close() { child?.stdin.end(); child?.kill(); },

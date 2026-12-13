@@ -36,6 +36,12 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
   return shareSources({ sources: () => [source], close: () => source.close() }, options);
 }
 
+// Keeps this computer listed as online. Nothing on it can be seen or used until something is shared.
+export async function stayOnline(options: Partial<ShareTiming> = {}) {
+  console.log('This computer shows as online in Remote Code. Nothing is shared. Ctrl+C goes offline.');
+  await shareSources({ sources: () => [], async close() {} }, options);
+}
+
 export async function shareSources(collection: SourceCollection, options: Partial<ShareTiming> = {}) {
   const timing = { ...defaultTiming, ...options };
   const config = await loadConfig();

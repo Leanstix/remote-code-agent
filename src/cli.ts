@@ -8,13 +8,13 @@ import { listCodexSessions, shareCodex } from './assistants/codex.js';
 import { listClaudeSessions, shareClaude } from './assistants/claude.js';
 import { pair } from './pair.js';
 import { listPanes, startPaneShare } from './tmux.js';
-import { share } from './share.js';
+import { share, stayOnline } from './share.js';
 import { listWindows, shareWindow } from './windows.js';
 import { extensionId, setupGnome } from './gnome.js';
 
 try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    server: { type: 'string' }, help: { type: 'boolean' },
+    server: { type: 'string' }, name: { type: 'string' }, help: { type: 'boolean' },
     pane: { type: 'string' }, interactive: { type: 'boolean', default: false },
     window: { type: 'string' }, 'keep-unlocked': { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
     'ai-panel': { type: 'boolean' },
@@ -23,7 +23,7 @@ try {
   } });
   if (values.pane && values.window) throw new Error('Choose one application window or one terminal pane');
   if (values['keep-unlocked'] && !values.window) throw new Error('--keep-unlocked is for shared windows. Terminals work while the computer is locked.');
-  if (positionals[0] === 'pair' && values.server) await pair(values.server);
+  if (positionals[0] === 'pair' && values.server) await pair(values.server, values.name);
   else if (positionals[0] === 'codex-bridge' && values.executable) {
     const executable = await setupCodexIde(values.executable);
     console.log(values.json ? JSON.stringify({ executable }) : executable);
@@ -44,6 +44,7 @@ try {
       if (values.provider === 'codex') await shareCodex(values.thread, cwd); else await shareClaude(values.thread, cwd);
     }
   }
+  else if (positionals[0] === 'online') { await stayOnline(); process.exit(); }
   else if (positionals[0] === 'panes') console.table(await listPanes());
   else if (positionals[0] === 'windows') {
     const windows = await listWindows(values['ai-panel']);
@@ -63,13 +64,14 @@ try {
     process.exit();
   }
   else {
-    console.log('remote-code pair --server https://your-server.example');
+    console.log('remote-code pair --server https://your-server.example [--name "Office desk"]');
+    console.log('remote-code online   (shows this computer as online without sharing anything)');
     console.log('remote-code setup   (GNOME on Wayland: lets shared windows come to the front)');
     console.log('remote-code sessions --provider codex [--json]');
     console.log('remote-code share --ai-workspace [--cwd /path/to/project]');
     console.log('remote-code share --provider codex --thread <session-id|new>');
     console.log('remote-code share --provider claude --thread <session-id|new>');
-    console.log('remote-code panes');
+    console.log('remote-code panes   (terminals running in tmux; nothing else needs tmux)');
     console.log('remote-code windows');
     console.log('remote-code share --window window:123:0 [--interactive] [--keep-unlocked]');
     console.log('remote-code share --pane %0 [--interactive]');

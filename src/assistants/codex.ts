@@ -3,6 +3,7 @@ import { connectCodexSession } from './ide-servers.js';
 import { CodexConnection } from './rpc.js';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource, type SourceInfo } from '../source.js';
+import { approval, listed, question, recent, type Entry } from './conversation.js';
 
 export async function listCodexSessions(cwd?: string) {
   const rpc = await new CodexConnection().open();
@@ -59,6 +60,23 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
     if (item.type === 'mcpToolCall') return 'Tool ' + item.server + '/' + item.tool + ' · ' + item.status;
     return '';
   }
+  function itemEntries(item: any): Entry[] {
+    if (item.type === 'userMessage') return [{ who: 'you', text: item.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('\n') }];
+    if (item.type === 'agentMessage') return [{ who: 'assistant', text: item.text }];
+    if (item.type === 'commandExecution') return [{ who: 'step', text: item.status === 'inProgress' ? 'Running a command' : 'Ran a command', detail: '$ ' + item.command + (item.aggregatedOutput ? '\n' + item.aggregatedOutput : '') }];
+    if (item.type === 'fileChange') {
+      const changes = item.changes ?? [];
+      return [{ who: 'step', text: changes.length === 1 ? 'Edited ' + changes[0].path : `Edited ${changes.length} files`, detail: changes.map((change: any) => change.path + '\n' + (change.diff ?? '')).join('\n') }];
+    }
+    if (item.type === 'mcpToolCall') return [{ who: 'step', text: 'Used ' + item.server + '/' + item.tool }];
+    return [];
+  }
+  const waiting = () => listed([...requests].map(([id, { method, params }]) => {
+    if (method === 'item/tool/requestUserInput') return question(id, (params.questions ?? []).map((item: any) => ({ id: item.id, question: item.question ?? item.header ?? item.id,
+      options: (item.options ?? []).map((option: any) => typeof option === 'string' ? option : option.label) })));
+    if (method === 'item/commandExecution/requestApproval') return approval(id, 'Run this command?', [params.command, params.reason].filter(Boolean).join('\n'));
+    if (method === 'item/fileChange/requestApproval') return approval(id, 'Change these files?', params.reason);
+  }));
   return {
     info,
     async capture() {
@@ -66,6 +84,8 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
       if (current.name) info.name = sourceName('Codex · ' + current.name);
       const turns = current.turns ?? [];
       activeTurn = turns.find((turn: any) => turn.status === 'inProgress')?.id;
+      info.status = activeTurn ? 'working' : 'ready';
+      info.waiting = waiting();
       const sections = turns.slice(-25).flatMap((turn: any) => [
         ...turn.items.map(itemText).filter(Boolean),
         ...(turn.error ? ['Error\n' + turn.error.message] : []),
@@ -81,7 +101,10 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
         lastError, draft ? 'Draft\n' + draft : '', 'Commands /new · /stop'].filter(Boolean).join('\n\n').slice(-65_536);
       if (text === previous) return;
       previous = text;
-      return { type: 'screen', sourceId, text };
+      const messages = recent([...turns.slice(-25).flatMap((turn: any): Entry[] => [...turn.items.flatMap(itemEntries).filter((entry: Entry) => entry.text),
+        ...(turn.error ? [{ who: 'step' as const, text: 'Problem', detail: turn.error.message }] : [])]),
+        ...partial.map((text): Entry => ({ who: 'assistant', text })), ...(lastError ? [{ who: 'step' as const, text: 'Problem', detail: lastError }] : [])]);
+      return { type: 'screen', sourceId, text, messages };
     },
     async input(message) {
       if (message.type === 'key') {
