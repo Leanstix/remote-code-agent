@@ -46,7 +46,7 @@ export async function listClaudeSessions(cwd = process.cwd()) {
   }
   return sessions;
 }
-export async function shareClaude(selected: string, cwd = process.cwd()) {
+export async function claudeSource(selected: string, cwd = process.cwd()): Promise<SharedSource> {
   if (selected !== 'new' && !/^[a-f0-9-]+$/.test(selected)) throw new Error('Choose a Claude session from remote-code sessions.');
   const sourceId = randomUUID();
   let sessionId = selected === 'new' ? randomUUID() : selected;
@@ -115,8 +115,12 @@ export async function shareClaude(selected: string, cwd = process.cwd()) {
             const event = JSON.parse(line);
             if (event.type === 'control_request' && event.request?.subtype === 'can_use_tool') approvals.set(event.request_id, event.request);
             if (event.type === 'assistant') { const text = contentText(event.message?.content); if (text) output = (output + '\n\nClaude Code\n' + text).slice(-60_000); partial = ''; }
+            if (event.type === 'user' && Array.isArray(event.message?.content)) {
+              const text = contentText(event.message.content.filter((part: any) => part.type === 'tool_result'));
+              if (text) output = (output + '\n\nTool result\n' + text).slice(-60_000);
+            }
             if (event.type === 'stream_event' && event.event?.delta?.type === 'text_delta') partial = (partial + event.event.delta.text).slice(-20_000);
-            if (event.type === 'result') { active = false; partial = ''; if (event.is_error) failure = event.result || event.errors?.join('\n') || 'Claude Code turn failed.'; }
+            if (event.type === 'result') { active = false; partial = ''; approvals.clear(); if (event.is_error) failure = event.result || event.errors?.join('\n') || 'Claude Code turn failed.'; }
           } catch {}
         });
         await new Promise<void>((resolve, reject) => { current.once('spawn', resolve); current.once('error', reject); });
@@ -127,5 +131,10 @@ export async function shareClaude(selected: string, cwd = process.cwd()) {
     },
     async close() { child?.stdin.end(); child?.kill(); },
   };
-  await shareSource(source);
+  return source;
+}
+
+export async function shareClaude(selected: string, cwd = process.cwd()) {
+  const source = await claudeSource(selected, cwd);
+  try { await shareSource(source); } finally { await source.close(); }
 }
