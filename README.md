@@ -65,6 +65,15 @@ REMOTE_CODE_TEST_DISPLAY=:99 DISPLAY=:99 npm test
 
 Use an isolated X11 display with a window manager, Electron, `xmessage`, and the X11 input tools installed. The integration check opens its own application, captures that existing window, clicks its answer button, and checks that access fails after closure. Ordinary test runs skip this desktop check unless `REMOTE_CODE_TEST_DISPLAY` is set.
 
+## Keep the computer unlocked
+
+A locked computer refuses input to shared windows, and computers usually lock themselves after a few minutes. Whether to prevent that is your choice, and it is off unless you turn it on:
+
+- Press the lock button of the shared window in the web or phone app, at any time while the computer is still unlocked.
+- Or start with `remote-code share --window WINDOW_ID --interactive --keep-unlocked`.
+
+Anyone at the computer can use it in the meantime. This uses the same temporary request as video players: no setting is changed, and it ends when sharing stops, even if the agent crashes. It never unlocks a computer, and locking by hand still works. On Windows, a password-protected screen saver or a company policy can still lock it. Shared terminals work while the computer is locked and do not need this.
+
 ## Wayland setup
 
 Run from the graphical workstation session with its session D-Bus and Wayland environment available. Choose an application through the local OS picker.
