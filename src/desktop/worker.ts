@@ -11,8 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export type WindowInfo = { id: string; name: string };
+// Wayland windows that could be the one picked. `helped` tells whether the GNOME add-on answered.
+export type Choices = { helped: boolean; windows: { id: number; title: string }[] };
 export type WindowFrame = { type: 'frame'; frameId: number; width: number; height: number; jpeg: string; geometryVersion?: number };
 type DesktopMessage = WindowFrame | { type: 'windows'; windows: WindowInfo[] } | { type: 'error'; error: string }
+  | ({ type: 'choices' } & Choices)
   | { type: 'result'; requestId: string; ok: boolean; error?: string };
 
 export const isWayland = () => process.platform === 'linux' && !!(process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland');
@@ -44,6 +47,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
   let latest: WindowFrame | undefined;
   const stall = stallDetector();
   let windows: WindowInfo[] | undefined;
+  let choices: Choices | undefined;
   const pending = new Map<string, { resolve(): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   function fail(error: Error) {
     failure = error;
@@ -57,6 +61,7 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
       const message: DesktopMessage = JSON.parse(line.slice('REMOTE_CODE:'.length));
       if (message.type === 'error') fail(new Error(message.error));
       if (message.type === 'frame') { latest = message; stall.progress(); }
+      if (message.type === 'choices') choices = message;
       if (message.type === 'windows') windows = message.windows;
       if (message.type === 'result') {
         const request = pending.get(message.requestId);
@@ -76,8 +81,9 @@ export function desktopWorker(mode: 'list' | 'capture', windowId?: string, optio
     read() {
       if (!portal && stall.stalled()) fail(new Error('The selected application stopped responding to capture'));
       if (failure) throw failure;
-      return { windows, frame: latest };
+      return { windows, choices, frame: latest };
     },
+    choose(id: number) { child.stdin.write(JSON.stringify({ choose: id }) + '\n'); },
     input(input: SourceInput) {
       if (failure) return Promise.reject(failure);
       const requestId = randomUUID();

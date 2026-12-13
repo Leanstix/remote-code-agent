@@ -26,6 +26,16 @@ test('HELPER-FRAME the newest image is returned and unrelated output is ignored'
     assert.equal(worker.read().frame?.width, 800);
   }));
 
+test('HELPER-CHOICES possible windows are reported and the chosen one is passed back', options, () => using(
+  `emit({ type: 'choices', helped: true, windows: [{ id: 5, title: 'Editor' }] });
+   onInput(message => { if (message.choose) frame(message.choose); });`, async worker => {
+    await until(() => worker.read().choices);
+    assert.equal(worker.read().choices!.helped, true);
+    assert.deepEqual(worker.read().choices!.windows, [{ id: 5, title: 'Editor' }]);
+    worker.choose(5);
+    await until(() => worker.read().frame?.frameId === 5);
+  }));
+
 test('HELPER-ERROR a helper error reaches the user unchanged', options, () => using(
   `frame(1); emit({ type: 'error', error: 'The system sharing session closed' });`, worker => failure(worker, /system sharing session closed/)));
 

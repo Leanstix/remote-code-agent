@@ -12,6 +12,7 @@ try:
     from portal import PortalSession
     from input import PortalInput
     from capture import Capture
+    from focus import WindowFocus
 except (ImportError, ValueError) as error:
     emit({'type': 'error', 'error': 'Install python3-gi, GStreamer introspection, gstreamer1.0-pipewire, '
           'gstreamer1.0-plugins-good, and a ScreenCast/RemoteDesktop portal backend. ' + str(error)})
@@ -19,6 +20,7 @@ except (ImportError, ValueError) as error:
 
 session = PortalSession('--interactive' in sys.argv)
 capture = None
+focus = None
 loop = GLib.MainLoop()
 
 
@@ -42,7 +44,11 @@ def input_ready(channel, condition):
     if not line:
         return stop()
     message = json.loads(line)
+    if 'choose' in message:
+        focus.window = message['choose']
+        return True
     try:
+        focus.ensure()
         PortalInput(session).handle(message['input'])
         emit({'type': 'result', 'requestId': message['requestId'], 'ok': True})
     except Exception as error:
@@ -50,12 +56,27 @@ def input_ready(channel, condition):
     return True
 
 
+def shared(message):
+    # Before the first picture, work out which window the person picked.
+    if message['type'] == 'frame' and session.interactive and not shared.identified:
+        shared.identified = True
+        found = focus.candidates(capture.physical_size[2:])
+        if len(found) == 1:
+            focus.window = found[0]['id']
+        emit({'type': 'choices', 'helped': focus.helped, 'windows': [
+            {'id': window['id'], 'title': window['title'][:160]} for window in found]})
+    emit(message)
+
+
+shared.identified = False
+
 try:
     session.open()
+    focus = WindowFocus(session.connection)
     session.connection.signal_subscribe('org.freedesktop.portal.Desktop', 'org.freedesktop.portal.Session',
         'Closed', session.path, None, Gio.DBusSignalFlags.NONE,
         lambda *_args: failed('The system sharing session closed'))
-    capture = Capture(session, emit, failed)
+    capture = Capture(session, shared, failed)
     GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, input_ready)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
 
@@ -66,7 +87,7 @@ try:
             failed(str(error))
             return False
 
-    GLib.timeout_add(500, frame)
+    GLib.timeout_add(200, frame)
     loop.run()
 except Exception as error:
     emit({'type': 'error', 'error': str(error)})

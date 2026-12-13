@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import { listWindows, shareWindow } from '../src/windows.js';
+import { identifyWindow, listWindows, shareWindow } from '../src/windows.js';
 import { fixture } from './support/agent.js';
 import { fakeHelper } from './support/helper.js';
 
@@ -74,6 +74,48 @@ test('WINDOW-STILL an unchanged picture stays valid and is not sent again', opti
     f.send(peer, { type: 'pointer', sourceId: peer.sources[0].id, requestId: 'late', frameId: 1, x: 0.5, y: 0.5, button: 'left' });
     assert.equal((await f.next(peer, 'result')).ok, true);
   }));
+
+test('WINDOW-IDENTIFY a single match names the source and is the window brought forward', options, () => using(
+  `emit({ type: 'choices', helped: true, windows: [{ id: 7, title: 'Project notes' }] }); frame(1);
+   let chosen; onInput(message => { if ('choose' in message) chosen = message.choose;
+     else emit({ type: 'result', requestId: message.requestId, ok: false, error: 'chosen ' + chosen }); });`, true, async f => {
+    const peer = await f.ready();
+    assert.equal(peer.sources[0].name, 'Project notes');
+    f.send(peer, { type: 'key', sourceId: peer.sources[0].id, requestId: 'key', key: 'Enter' });
+    assert.equal((await f.next(peer, 'result')).error, 'chosen 7');
+  }));
+
+test('WINDOW-UNKNOWN a window nobody identified is still shared', options, () => using(
+  `emit({ type: 'choices', helped: true, windows: [{ id: 7, title: 'One' }, { id: 8, title: 'Two' }] }); frame(1); ${accept}`, true, async f => {
+    assert.equal((await f.ready()).sources[0].name, 'Shared window');
+  }));
+
+test('WINDOW-IDENTIFY asks which window was chosen when several look alike', async t => {
+  const printed: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { printed.push(line); });
+  const windows = [{ id: 1, title: 'Editor' }, { id: 2, title: '' }];
+  const answering = (...answers: string[]) => async () => answers.shift()!;
+  assert.deepEqual(await identifyWindow({ helped: true, windows }, answering('1')), windows[0]);
+  assert.deepEqual(printed, ['Several windows have that size. Which one did you choose?', '  1. Editor', '  2. Untitled window']);
+  assert.deepEqual(await identifyWindow({ helped: true, windows }, answering('', '3', ' 2 ')), windows[1]);
+  assert.equal(await identifyWindow({ helped: true, windows }, answering('x', '0', '9')), undefined);
+  assert.match(printed.at(-1)!, /Keep it in front/);
+  assert.equal(await identifyWindow({ helped: true, windows: [] }), undefined);
+});
+
+test('WINDOW-IDENTIFY without the add-on explains that the window must stay in front', async t => {
+  const printed: string[] = [];
+  t.mock.method(console, 'log', (line: string) => { printed.push(line); });
+  const before = process.env.XDG_CURRENT_DESKTOP;
+  try {
+    process.env.XDG_CURRENT_DESKTOP = 'ubuntu:GNOME';
+    assert.equal(await identifyWindow({ helped: false, windows: [] }), undefined);
+    assert.match(printed.at(-1)!, /Keep this window in front.*remote-code setup/);
+    process.env.XDG_CURRENT_DESKTOP = 'KDE';
+    await identifyWindow({ helped: false, windows: [] });
+    assert.doesNotMatch(printed.at(-1)!, /setup/);
+  } finally { if (before === undefined) delete process.env.XDG_CURRENT_DESKTOP; else process.env.XDG_CURRENT_DESKTOP = before; }
+});
 
 test('WINDOW-LIST Wayland offers only the system picker', options, async () => {
   const helper = await fakeHelper('');

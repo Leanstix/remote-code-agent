@@ -4,6 +4,9 @@ import { desktopWorker, isWayland } from './desktop/worker.js';
 import { shareSource } from './share.js';
 import { sourceName } from './source.js';
 import { windowControls } from './desktop/controls.js';
+import { createInterface } from 'node:readline/promises';
+import { isGnome } from './gnome.js';
+import type { Choices } from './desktop/worker.js';
 
 async function waitForDesktop(worker: ReturnType<typeof desktopWorker>, portal = false) {
   for (let attempt = 0; attempt < (portal ? 2400 : 150); attempt++) {
@@ -21,20 +24,47 @@ export async function listWindows() {
   finally { worker.close(); }
 }
 
+// The system picker does not say which window was chosen, so ask when several look alike.
+export async function identifyWindow({ helped, windows }: Choices, ask?: (question: string) => Promise<string>) {
+  if (!helped) {
+    console.log(isGnome()
+      ? 'Keep this window in front: clicks and typing go to whichever window is on top. Run remote-code setup once to have it brought forward for you.'
+      : 'Keep this window in front: clicks and typing go to whichever window is on top.');
+    return;
+  }
+  if (windows.length < 2) return windows[0];
+  if (ask) {
+    console.log('Several windows have that size. Which one did you choose?');
+    windows.forEach((window, index) => console.log(`  ${index + 1}. ${window.title || 'Untitled window'}`));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const chosen = windows[Number((await ask('Number: ')).trim()) - 1];
+      if (chosen) return chosen;
+    }
+  }
+  console.log('The window was not identified. Keep it in front: clicks and typing go to whichever window is on top.');
+}
+
+async function askInTerminal(question: string) {
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try { return await terminal.question(question); } finally { terminal.close(); }
+}
+
 export async function shareWindow(windowId: string, interactive = false) {
   const window = (await listWindows()).find(window => window.id === windowId);
   if (!window) throw new Error('Select an exact window ID from remote-code windows');
   const portal = windowId === 'portal:window';
   const controls = interactive && !portal ? await windowControls(windowId) : undefined;
-  if (portal) console.log('Choose an application window in the workstation system picker and approve the requested access.');
+  if (portal) console.log('Choose a window in the system picker, then press Share.' + (interactive ? ' Turn on "Allow Remote Interaction" there so clicks and typing work.' : ''));
   const worker = desktopWorker('capture', windowId, { interactive });
   const sourceId = randomUUID();
   const frames = new Map<number, { at: number; width: number; height: number; version?: number }>();
   try {
-    await waitForDesktop(worker, portal);
+    const { choices } = await waitForDesktop(worker, portal);
+    const picked = choices && await identifyWindow(choices, process.stdin.isTTY ? askInTerminal : undefined);
+    if (picked) worker.choose(picked.id);
     let sent = -1;
     await shareSource({
-      info: { id: sourceId, name: sourceName(window.name), kind: 'window', interactive },
+      info: { id: sourceId, name: sourceName(portal ? picked?.title || 'Shared window' : window.name), kind: 'window', interactive },
       async capture() {
         await controls?.validate();
         const frame = worker.read().frame;
