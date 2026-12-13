@@ -114,6 +114,20 @@ The `Native desktop` GitHub Actions workflow runs against real Windows, macOS, a
 
 The separate `Wayland desktop` workflow provisions isolated GNOME and KDE desktops with PipeWire and native portals. Its GNOME test verifies real window pixels and application interaction, including Unicode paste followed by Enter submission and input to a window covered by another one. Its KDE 5.27 check verifies that an unsupported monitor fallback is rejected before sharing or input. Its picker automation is limited to the test application. Python regression checks run with `python3 -m unittest discover -s test/wayland -p 'test_*.py'`.
 
+## Share an AI conversation directly
+
+In VS Code run **Remote Code: Share AI Chat** to select a Codex or Claude Code conversation from the current project. You can also start from a shell.
+
+```sh
+remote-code sessions --provider codex
+remote-code share --provider codex --thread SESSION_ID
+remote-code share --provider claude --thread new
+```
+
+Use `--cwd /path/to/project` to select another project. A shared AI conversation sends text history and accepts complete prompts through the web or Android message box. `/new` starts another conversation and `/stop` interrupts a running response. Approval requests remain explicit and include commands for approving or declining. The provider's existing local credentials stay on the workstation.
+
+Codex uses the managed local app-server socket. Run `codex app-server daemon start` if it is unavailable. `REMOTE_CODE_CODEX_URL` can select another local app-server transport. Claude Code uses its extension-bundled binary when installed, otherwise `claude` from PATH. `REMOTE_CODE_CLAUDE` can specify its executable.
+
 ## Share the AI panel
 
 Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Share AI Chat** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.
