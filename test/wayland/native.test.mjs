@@ -56,6 +56,13 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
    };
    await worker.input({type:'pointer',...await point('#answer'),button:'left'});
    await page.getByRole('button',{name:'Answered',exact:true}).waitFor();
+   await page.evaluate(() => {
+    document.querySelector('#answer').addEventListener('dblclick', () => { document.querySelector('#answer').textContent = 'Opened'; }, {once:true});
+   });
+   const answer = await point('#answer');
+   await worker.input({type:'pointer', ...answer, button:'left'});
+   await worker.input({type:'pointer', ...answer, button:'left'});
+   await page.getByRole('button',{name:'Opened',exact:true}).waitFor({timeout:5000});
    await worker.input({type:'pointer',...await point('#text'),button:'left'});
    console.log('Wayland text field focus',await page.evaluate(()=>({focused:document.hasFocus(),element:document.activeElement.id})));
    await worker.input({type:'input',text:'First line\nSecond line café 😀',enter:false});
