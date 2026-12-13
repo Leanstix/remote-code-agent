@@ -69,11 +69,13 @@ test('native application capture and interaction', { skip: !process.env.REMOTE_C
     await t.test('the system is kept from locking only while asked', async () => {
       const requests = () => process.platform === 'darwin' ? execFileSync('pmset', ['-g', 'assertions'], { encoding: 'utf8' })
         : process.platform === 'win32' ? execFileSync('powercfg', ['/requests'], { encoding: 'utf8' }) : '';
-      const held = () => process.platform === 'darwin' ? /pid \d+\([^)]*Electron[^)]*\).*PreventUserIdleDisplaySleep/i.test(requests())
+      const held = () => process.platform === 'darwin' ? /pid \d+\([^)]*Electron[^)]*\).*(NoDisplaySleepAssertion|PreventUserIdleDisplaySleep)/i.test(requests())
         : /DISPLAY:\s*\r?\n\[PROCESS\][^\r\n]*node\.exe/i.test(requests());
       const expected = async on => {
         if (process.platform === 'linux') return; // The virtual display has no session service to ask.
         for (let attempt = 0; attempt < 20 && held() !== on; attempt++) await setTimeout(100);
+        // Shown on the GitHub run page, where the system's own answer is otherwise hard to find.
+        if (held() !== on && process.env.GITHUB_ACTIONS) console.log(`::error::expected ${on}%0A${requests().replace(/\r?\n/g, '%0A')}`);
         assert.equal(held(), on, requests());
       };
       await expected(false);
