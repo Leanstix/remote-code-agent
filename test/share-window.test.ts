@@ -65,6 +65,16 @@ test('WINDOW-DENIED refusing the picker never contacts the relay', options, asyn
   try { await assert.rejects(shareWindow('portal:window', true), /cancelled/); } finally { await helper.close(); }
 });
 
+test('WINDOW-STILL an unchanged picture stays valid and is not sent again', options, () => using(
+  `frame(1); ${accept}`, true, async f => {
+    const peer = await f.ready();
+    await f.next(peer, 'frame');
+    await setTimeout(6500);
+    assert.equal(peer.messages.filter((message: any) => message.type === 'frame').length, 0);
+    f.send(peer, { type: 'pointer', sourceId: peer.sources[0].id, requestId: 'late', frameId: 1, x: 0.5, y: 0.5, button: 'left' });
+    assert.equal((await f.next(peer, 'result')).ok, true);
+  }));
+
 test('WINDOW-LIST Wayland offers only the system picker', options, async () => {
   const helper = await fakeHelper('');
   try {

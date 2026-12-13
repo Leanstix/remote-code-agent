@@ -32,14 +32,18 @@ export async function shareWindow(windowId: string, interactive = false) {
   const frames = new Map<number, { at: number; width: number; height: number; version?: number }>();
   try {
     await waitForDesktop(worker, portal);
+    let sent = -1;
     await shareSource({
       info: { id: sourceId, name: sourceName(window.name), kind: 'window', interactive },
       async capture() {
         await controls?.validate();
         const frame = worker.read().frame;
         if (frame) {
-          if (!frames.has(frame.frameId)) frames.set(frame.frameId, { at: Date.now(), width: frame.width, height: frame.height, version: frame.geometryVersion });
+          // Desktops send a picture only when something changes, so the latest one stays valid.
+          frames.set(frame.frameId, { at: Date.now(), width: frame.width, height: frame.height, version: frame.geometryVersion });
           for (const [id, stored] of frames) if (Date.now() - stored.at > 5000) frames.delete(id);
+          if (frame.frameId === sent) return;
+          sent = frame.frameId;
           return { ...frame, sourceId };
         }
       },
