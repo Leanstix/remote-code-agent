@@ -127,7 +127,9 @@ Choose the exact pane ID printed by `panes`. This shares the existing terminal s
 remote-code share --pane %0 --interactive
 ```
 
-Each `share` command shares one window or pane. Run it again in another terminal to share more sessions from the same workstation; every client lists them separately. Up to 16 can run at once, and stopping one leaves the others connected.
+Run `remote-code panes` from any terminal on the workstation to find the pane running your assistant. For a new CLI session, run `tmux new -s codex` or `tmux new -s claude`, then launch the corresponding CLI inside it. Existing tmux sessions can be shared while the assistant is already running.
+
+When you run `share --pane` from the pane you selected, Remote Code starts its relay in a separate tmux window and returns you to your shell. The command prints the window ID. Run `tmux select-window -t @ID` to see its status or press Ctrl+C there to stop sharing. When you share a different pane, the relay runs in the terminal where you launched the share. Each share appears separately on the web and Android, and you can share up to 16 sources.
 
 Sharing recovers without attention: the agent reconnects after network changes, relay restarts, and workstation sleep, and tolerates up to 30 seconds of unresponsive capture. It stops when the window or pane closes, the workstation is revoked, or you press Ctrl+C. The workstation must be awake to be reachable.
 

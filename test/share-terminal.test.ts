@@ -4,7 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { share } from '../src/share.js';
+import { listPanes } from '../src/tmux.js';
 import { fixture } from './support/agent.js';
 
 let available = true;
@@ -57,3 +59,38 @@ test('TERMINAL-STOP ending sharing leaves the terminal program running', options
   await f.done;
   assert.equal(tmux('list-panes', '-a', '-F', '#{pane_current_command}'), 'cat');
 }));
+
+test('TERMINAL-SELF-SHARE leaves the original shell available for local and remote commands', options, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'remote-code-self-share-'));
+  const tmux = (...args: string[]) => execFileSync('tmux', ['-S', join(directory, 'socket'), ...args], { encoding: 'utf8' }).trim();
+  const previous = process.env.TMUX;
+  const config = () => process.env.REMOTE_CODE_CONFIG!;
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const f = await fixture({ start: async () => {
+    tmux('new-session', '-d', '-s', 'assistant', '-c', process.cwd(), 'sh', '-i');
+    const pane = tmux('list-panes', '-F', '#{pane_id}');
+    const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+    const command = [process.execPath, '--import', 'tsx', cli, 'share', '--pane', pane, '--interactive'].map(quote).join(' ');
+    tmux('send-keys', '-t', pane, '-l', `REMOTE_CODE_CONFIG=${quote(config())} ${command}`);
+    tmux('send-keys', '-t', pane, 'Enter');
+  } });
+  try {
+    const peer = await f.ready();
+    const pane = tmux('list-panes', '-t', 'assistant:0', '-F', '#{pane_id}');
+    process.env.TMUX = `${join(directory, 'socket')},0,0`;
+    assert.deepEqual((await listPanes()).map(item => item.id), [pane]);
+    assert.equal(tmux('list-panes', '-t', pane, '-F', '#{pane_current_command}'), 'sh');
+    f.send(peer, { type: 'input', sourceId: peer.sources[0].id, requestId: 'command', text: "printf '%s\\n' remote-ok", enter: true });
+    assert.equal((await f.next(peer, 'result')).ok, true);
+    await f.next(peer, 'screen', message => message.text.split('\n').includes('remote-ok'));
+    const helper = tmux('list-windows', '-F', '#{window_id} #{@remote-code-share}').split('\n').find(line => line.endsWith(' 1'))!.split(' ')[0];
+    tmux('send-keys', '-t', helper, 'C-c');
+    await peer.closed;
+    assert.equal(tmux('list-panes', '-t', pane, '-F', '#{pane_current_command}'), 'sh');
+  } finally {
+    try { tmux('kill-server'); } catch {}
+    if (previous === undefined) delete process.env.TMUX; else process.env.TMUX = previous;
+    await f.cleanup();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

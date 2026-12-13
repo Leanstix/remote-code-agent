@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { resolve } from 'node:path';
+import { configPath, loadConfig } from './config.js';
 import { pair } from './pair.js';
-import { listPanes } from './tmux.js';
+import { listPanes, startPaneShare } from './tmux.js';
 import { share } from './share.js';
 import { listWindows, shareWindow } from './windows.js';
 import { extensionId, setupGnome } from './gnome.js';
@@ -26,7 +28,14 @@ try {
   }
   else if (positionals[0] === 'share' && (values.window || values.pane)) {
     if (values.window) await shareWindow(values.window, values.interactive, values['keep-unlocked']);
-    else await share(values.pane!, values.interactive);
+    else if (values.pane && process.env.TMUX_PANE === values.pane) {
+      await loadConfig();
+      const window = await startPaneShare(values.pane, [
+        process.execPath, ...process.execArgv, process.argv[1], 'share', '--pane', values.pane,
+        ...(values.interactive ? ['--interactive'] : []),
+      ], resolve(configPath()));
+      console.log(`Sharing ${values.pane} in a separate tmux window. Run tmux select-window -t ${window} to view its status or stop sharing with Ctrl+C.`);
+    } else await share(values.pane!, values.interactive);
     // A dead relay socket must not keep a stopped command running.
     process.exit();
   }
@@ -37,7 +46,7 @@ try {
     console.log('remote-code windows');
     console.log('remote-code share --window window:123:0 [--interactive] [--keep-unlocked]');
     console.log('remote-code share --pane %0 [--interactive]');
-    console.log('Run share again in another terminal to share more sessions at the same time.');
+    console.log('Choose any listed pane. Sharing from inside that same pane starts a separate tmux window for the relay.');
     if (positionals.length && !values.help) process.exitCode = 1;
   }
 } catch (error) {

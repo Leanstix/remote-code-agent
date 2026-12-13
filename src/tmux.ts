@@ -23,11 +23,24 @@ async function tmux(args: string[]) {
 
 export type Pane = { id: string; serverPid: string; panePid: string; session: string; title: string; command: string };
 export async function listPanes(): Promise<Pane[]> {
-  const text = await tmux(['list-panes', '-a', '-F', '#{pane_id}\t#{pid}\t#{pane_pid}\t#{session_name}\t#{pane_current_command}\t#{pane_title}']);
+  const text = await tmux(['list-panes', '-a', '-f', '#{!=:#{@remote-code-share},1}', '-F', '#{pane_id}\t#{pid}\t#{pane_pid}\t#{session_name}\t#{pane_current_command}\t#{pane_title}']);
   return text.trimEnd().split('\n').filter(Boolean).map(line => {
     const [id, serverPid, panePid, session, command, ...title] = line.split('\t');
     return { id, serverPid, panePid, session, title: title.join(' '), command };
   });
+}
+
+export async function startPaneShare(paneId: string, command: string[], config: string) {
+  const pane = await selectPane(paneId);
+  const session = (await tmux(['display-message', '-p', '-t', pane.id, '#{session_id}'])).trim();
+  if (!/^\$\d+$/.test(session)) throw new Error('Could not find the selected pane’s tmux session');
+  const window = (await tmux([
+    'new-window', '-dP', '-F', '#{window_id}', '-t', `${session}:`, '-c', process.cwd(),
+    '-n', `Remote Code share ${pane.id}`, '-e', `REMOTE_CODE_CONFIG=${config}`, '--', ...command,
+  ])).trim();
+  if (!/^@\d+$/.test(window)) throw new Error('Could not identify the Remote Code sharing window');
+  await tmux(['set-option', '-w', '-t', window, '@remote-code-share', '1']);
+  return window;
 }
 
 export async function selectPane(id: string) {
