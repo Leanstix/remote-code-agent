@@ -23,10 +23,13 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string)
   const requests = new Map<string, { id: number | string; method: string; params: any }>();
   rpc.onMessage = message => {
     const params = message.params;
+    if (message.method === 'serverRequest/resolved') { requests.delete(String(params?.requestId)); return; }
     if (!params || params.threadId !== threadId) return;
     if (message.method === 'turn/started') activeTurn = params.turn.id;
     if (message.method === 'turn/completed') {
       activeTurn = undefined;
+      requests.clear();
+      streaming.clear();
       if (params.turn.error) lastError = params.turn.error.message;
     }
     if (message.method === 'item/agentMessage/delta' || message.method === 'item/commandExecution/outputDelta') {
@@ -35,7 +38,6 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string)
     if (message.method === 'item/completed') streaming.delete(params.item.id);
     if (message.method === 'error') lastError = params.error?.message || 'Codex reported a turn error.';
     if (message.id !== undefined && message.method) requests.set(String(message.id), { id: message.id, method: message.method, params });
-    if (message.method === 'serverRequest/resolved') requests.delete(String(params.requestId));
   };
   async function thread() {
     if (threadId === 'new') {
