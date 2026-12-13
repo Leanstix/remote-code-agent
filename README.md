@@ -43,7 +43,7 @@ Windows uses native mouse, keyboard, and window capture APIs. macOS uses native 
 remote-code share --window window:123:0 --interactive
 ```
 
-Tap a field before typing. Clients can choose whether to press Enter after typing. Right-click is available through a browser context click or Android long-press. Input brings the chosen window to the foreground. Focus or pointer interference can cause an operation to fail. Clicks, scrolling, and dragging referring to expired images or changed window geometry are rejected. Use the browser wheel or Android scroll buttons to scroll inside the application. Browser dragging and Android **Drag in app** perform bounded drag gestures. Keyboard shortcuts support function keys, navigation/editing keys, letters, digits, and Control/Alt/Shift/Command/Windows combinations. The primary modifier resolves to Command on macOS and Control elsewhere. Windows and X11 insert Shift+Enter between lines, with optional final Enter. macOS pastes literal multiline text using its built-in pbcopy clipboard utility. Wayland pastes literal multiline text through the approved clipboard portal. Applications determine how to handle those keys.
+Tap a field before typing. Clients can choose whether to press Enter after typing. Right-click is available through a browser context click or Android long-press. Input brings the chosen window to the foreground. Focus or pointer interference can cause an operation to fail. Clicks, scrolling, and dragging referring to expired images or changed window geometry are rejected. The browser wheel and a swipe on the phone scroll inside the application. Dragging in the browser, or in **Drag** mode on the phone, performs a bounded drag gesture. Keyboard shortcuts support function keys, navigation/editing keys, letters, digits, and Control/Alt/Shift/Command/Windows combinations. The primary modifier resolves to Command on macOS and Control elsewhere. Windows and X11 insert Shift+Enter between lines, with optional final Enter. macOS pastes literal multiline text using its built-in pbcopy clipboard utility. Wayland pastes literal multiline text through the approved clipboard portal. Applications determine how to handle those keys.
 
 | Platform | Window viewing | Window input |
 | --- | --- | --- |
@@ -75,11 +75,27 @@ remote-code share --window portal:window
 remote-code share --window portal:window --interactive
 ```
 
+In the picker, choose the window, turn on **Allow Remote Interaction**, and press **Share**. GNOME leaves that switch off, and without it only viewing is possible.
+
+### Bringing the window to the front on GNOME
+
+Wayland delivers clicks and typing to whichever window is in front and lets no application raise another one's window. A small GNOME add-on does that for the window you share:
+
+```bash
+remote-code setup
+```
+
+Log out and back in once to start it. It is installed for your user only and answers two questions from programs you run: which windows are open, and whether a given one is now in front. The picker does not reveal which window was chosen, so when several have the same size, `remote-code share` asks in the terminal. If the window cannot be brought forward, the input is refused and the client says so.
+
+Without the add-on, and on other Wayland desktops, keep the shared window in front. Input is sent to whatever is on top.
+
+Nothing is typed while the computer is locked. A window cannot be used behind the lock screen, but shared terminals can.
+
 The helper requires the system Python with PyGObject, GStreamer introspection, PipeWire's GStreamer plugin, JPEG/video conversion plugins, PipeWire/WirePlumber, and a desktop portal backend implementing ScreenCast and RemoteDesktop. On Ubuntu these include `python3-gi`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-pipewire`, and `gstreamer1.0-plugins-good`. `REMOTE_CODE_PYTHON` can select a different Python interpreter with those system bindings.
 
 macOS and X11 text input pastes through `pbcopy` and `xclip` respectively, replacing workstation clipboard contents. Clipboard paste preserves literal Unicode without OS typing substitutions.
 
-Wayland text input requires the Clipboard portal permission. Sending text places it in the workstation clipboard and pastes it into the focused application field.
+Short plain text is typed with key presses. Other text, and text followed by Enter, is placed in the workstation clipboard and pasted, which needs the Clipboard portal permission. Terminal windows that ignore Ctrl+V are typed into, or receive Ctrl+Shift+V. If nothing in the window takes the text, the client reports it.
 
 Only one application window is requested. A backend returning a monitor is rejected. KDE 5.27's combined remote desktop flow returns a monitor even for a window request, so interactive sharing on that backend is rejected. View-only window sharing uses its ScreenCast picker. Input permission and capture stop when the portal session closes.
 
@@ -87,7 +103,7 @@ Only one application window is requested. A backend returning a monitor is rejec
 
 The `Native desktop` GitHub Actions workflow runs against real Windows, macOS, and isolated X11 desktop applications. It verifies capture content, clicks, multiline Unicode typing, shortcuts, scrolling, and dragging. Screenshots and captured frames are retained as artifacts. Locally, run `REMOTE_CODE_NATIVE_TESTS=1 node --test test/native-desktop.test.mjs` after building with an available desktop session.
 
-The separate `Wayland desktop` workflow provisions isolated GNOME and KDE desktops with PipeWire and native portals. Its GNOME test verifies real window pixels and application interaction, including Unicode paste followed by Enter submission. Its KDE 5.27 check verifies that an unsupported monitor fallback is rejected before sharing or input. Its picker automation is limited to the test application. Python regression checks run with `python3 -m unittest discover -s test/wayland -p 'test_*.py'`.
+The separate `Wayland desktop` workflow provisions isolated GNOME and KDE desktops with PipeWire and native portals. Its GNOME test verifies real window pixels and application interaction, including Unicode paste followed by Enter submission and input to a window covered by another one. Its KDE 5.27 check verifies that an unsupported monitor fallback is rejected before sharing or input. Its picker automation is limited to the test application. Python regression checks run with `python3 -m unittest discover -s test/wayland -p 'test_*.py'`.
 
 ## Share existing work
 
