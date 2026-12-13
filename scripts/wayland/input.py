@@ -36,13 +36,19 @@ class PortalInput:
             for modifier in reversed(pressed):
                 self.key(modifier, False)
 
+    def type(self, text):
+        for char in text:
+            self.key(ord(char), True)
+            self.key(ord(char), False)
+
     def move(self, point):
         x, y = point['x'], point['y']
         if not (0 <= x <= 1 and 0 <= y <= 1):
             raise ValueError('Point is outside the selected window')
         width, height = self.session.logical_size
+        left, top = getattr(self.session, 'origin', (0, 0))
         self.session.notify('NotifyPointerMotionAbsolute', '(oa{sv}udd)',
-                            self.session.stream, x * max(0, width - 1), y * max(0, height - 1))
+                            self.session.stream, left + x * max(0, width - 1), top + y * max(0, height - 1))
 
     def button(self, button, down):
         self.session.notify('NotifyPointerButton', '(oa{sv}iu)', 273 if button == 'right' else 272, int(down))
@@ -53,10 +59,21 @@ class PortalInput:
             text = message['text'].replace('\r\n', '\n').replace('\r', '\n')
             if not text or len(text) > 8000 or any((ord(char) < 32 and char not in '\n\t') or ord(char) == 127 for char in text):
                 raise ValueError('Unsupported input text')
+            # Live typing arrives as short runs without Enter. Real key presses also work in terminals,
+            # where Ctrl+V does not paste, and leave the workstation clipboard alone.
+            plain = len(text) <= 500 and all(32 <= ord(char) < 127 for char in text)
+            if plain and not message.get('enter'):
+                self.type(text)
+                return
             clipboard = getattr(self.session, 'clipboard', None)
             if clipboard is None:
                 raise RuntimeError('The desktop clipboard portal is unavailable for literal text input')
-            clipboard.paste(text, self.shortcut)
+            if not clipboard.paste(text, lambda: self.shortcut('V', ['Primary'])):
+                # Terminals ignore Ctrl+V. The clipboard is withdrawn by now, so this cannot repeat the text.
+                if plain:
+                    self.type(text)
+                elif not clipboard.paste(text, lambda: self.shortcut('V', ['Primary', 'Shift'])):
+                    raise RuntimeError('Nothing in the window accepted the text. Click a text field first.')
             if message.get('enter'):
                 self.shortcut('Enter', [])
         elif kind == 'key':

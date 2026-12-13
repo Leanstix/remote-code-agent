@@ -68,28 +68,43 @@ class PortalClipboard:
             if self.loop:
                 self.loop.quit()
 
+    def wait(self, milliseconds):
+        """Waits for a program to ask for the text and returns whether one did."""
+        if not self.completed:
+            self.loop = GLib.MainLoop()
+            timeout = GLib.timeout_add(milliseconds, lambda: (self.loop.quit(), False)[1])
+            try:
+                self.loop.run()
+            finally:
+                if GLib.MainContext.default().find_source_by_id(timeout):
+                    GLib.source_remove(timeout)
+                self.loop = None
+        return self.completed
+
     def paste(self, text, shortcut):
+        """Returns whether the application asked for the text. If not, it can no longer get it."""
         if not self.available:
             raise RuntimeError('This desktop portal did not grant clipboard permission for literal text input. Enable clipboard access or use a compatible portal backend.')
         self.data = text.encode('utf-8')
         self.completed, self.error = False, None
-        self.loop = GLib.MainLoop()
-        timeout = GLib.timeout_add_seconds(10, lambda: (self.loop.quit(), False)[1])
+        claimed = False
         try:
             self.session.call(INTERFACE, 'SetSelection', '(oa{sv})', (self.session.path, {
                 'mime_types': GLib.Variant('as', ['text/plain;charset=utf-8', 'text/plain']),
             }))
-            shortcut('V', ['Primary'])
-            if not self.completed:
-                self.loop.run()
+            # The desktop keeps a copy of everything copied and reads it at once.
+            # That must not be mistaken for the application pasting.
+            self.wait(300)
+            self.completed, self.error = False, None
+            shortcut()
+            self.wait(2500)
             if self.error:
                 raise RuntimeError(self.error)
-            if not self.completed:
-                raise RuntimeError('Clipboard paste delivery is unknown. Check the application before retrying.')
+            claimed = self.completed
+            return claimed
         finally:
-            if GLib.MainContext.default().find_source_by_id(timeout):
-                GLib.source_remove(timeout)
-            self.loop = None
+            if not claimed:
+                self.data = None
 
     def close(self):
         self.available = False
