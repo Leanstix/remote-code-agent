@@ -2,17 +2,15 @@
 
 Remote Code is a developer tool for monitoring and interacting with explicitly shared workstation applications and terminal sessions from an Android phone.
 
-## Planned scope
-
-The TypeScript CLI is packaged for npm and uses Electron for window discovery and macOS/X11 capture, a native Windows capture helper, and Linux desktop portals for Wayland capture. Users choose an existing application window or supported terminal. The terminal adapter attaches through tmux. Windows, macOS, and Linux are project targets. The platform matrix records implementation and runtime verification.
-
 ## Status
+
+The TypeScript CLI uses Electron for window discovery and macOS/X11 capture, a native Windows capture helper, and Linux desktop portals for Wayland capture. Users choose an existing application window or supported terminal. The terminal adapter attaches through tmux. Windows, macOS, and Linux are project targets. The platform matrix records implementation and runtime verification.
 
 The TypeScript agent pairs through an account-approved code and shares an explicitly selected application window or existing tmux pane. Application images and terminal screens update approximately once per second. Remote input is opt-in. The underlying application keeps running when sharing stops.
 
 ## Install from source
 
-Requires Node.js 24 or newer. With nvm installed, `nvm install` and `nvm use` select Node 24 from this repository's `.nvmrc`. Installation downloads and verifies the platform-specific Electron desktop runtime, then extracts it in JavaScript to support older CPUs. Terminal sharing additionally requires tmux. If package scripts are disabled or a previous desktop installation failed, run `npm run install:desktop` before using window capture. Cached Electron archives are reused and verified on retry.
+Requires Node.js 24 or newer. With nvm installed, `nvm install` and `nvm use` select Node 24 from this repository's `.nvmrc`. Installation downloads and verifies the platform-specific Electron desktop runtime, then extracts it in JavaScript to support older CPUs. You do not need tmux to use Remote Code. Only sharing a terminal that is already open needs it: AI conversations, AI workspaces, and app windows work without it. If package scripts are disabled or a previous desktop installation failed, run `npm run install:desktop` before using window capture. Cached Electron archives are reused and verified on retry.
 
 ```sh
 nvm install
@@ -26,7 +24,17 @@ remote-code pair --server http://localhost:3001
 
 On a memory-constrained workstation, run installs with `NODE_OPTIONS=--max-old-space-size=2560 nice -n 15 ionice -c3 npm ci`, and run test files individually. `npm run test:installer` checks installation recovery without downloading Electron or opening a desktop session.
 
-Sign in on the website, enter the displayed code, and approve the workstation. Pairing expires after ten minutes. Remote servers require HTTPS. Device credentials are stored in `~/.remote-code/device.json` with restricted file permissions. `REMOTE_CODE_CONFIG` overrides this path for development.
+Sign in on the website or in the Android app, open **Computers**, enter the code, and give the computer a name. You can also name it from here with `remote-code pair --server URL --name "Office desk"`, and rename it later in either app. Pairing expires after ten minutes. Remote servers require HTTPS. Device credentials are stored in `~/.remote-code/device.json` with restricted file permissions. `REMOTE_CODE_CONFIG` overrides this path for development.
+
+## Show the computer as online
+
+A computer shows as online in the apps while it shares something. To see whether it can be reached before you share anything, keep this running:
+
+```sh
+remote-code online
+```
+
+It shares nothing. Ctrl+C stops it.
 
 ## Share an application window
 
@@ -54,7 +62,7 @@ Tap a field before typing. Clients can choose whether to press Enter after typin
 
 Run the command from the workstation graphical session. macOS requires Screen Recording permission for the Electron helper. A missing display, closed window, empty capture, or capture-permission error stops sharing with an explanatory message. Restore an unavailable window and start sharing again. Ctrl+C stops sharing and closes the helper. Device revocation closes the relay connection.
 
-The VS Code extension offers **Remote Code — Share Application Window** as an optional launcher. The standalone CLI supports windows from other editors and applications.
+The VS Code extension offers **Remote Code: Share App Window** as an optional launcher. The standalone CLI supports windows from other editors and applications.
 
 ## Verify native capture
 
@@ -116,7 +124,7 @@ The separate `Wayland desktop` workflow provisions isolated GNOME and KDE deskto
 
 ## Share an AI conversation directly
 
-Run **Remote Code: Share AI Workspace** once for a project in VS Code, or run `remote-code share --ai-workspace --cwd /path/to/project`. Open the workspace on web or mobile to use **New Claude Code**, **New Codex**, or continue an existing conversation from either provider. Each opened conversation has its own share, transcript and input target. Return with **AI workspace** to switch providers or open another conversation. **Close share** releases an opened conversation without deleting its saved history.
+Run **Remote Code: Share AI Workspace** once for a project in VS Code, or run `remote-code share --ai-workspace --cwd /path/to/project`. Open the workspace on web or mobile to use **New Claude Code**, **New Codex**, or continue an existing conversation from either provider. Each opened conversation has its own share, transcript and input target. **Conversations** switches providers or opens another conversation, and closing one there releases it without deleting its saved history.
 
 The shared project fixes the working directory. Remote clients cannot choose arbitrary directories or executable paths. Up to 12 conversations can be open per workspace; provider processes start only when needed. The workstation must remain online. Individual conversation sharing is also available from a shell:
 
@@ -126,7 +134,7 @@ remote-code share --provider codex --thread SESSION_ID
 remote-code share --provider claude --thread new
 ```
 
-Use `--cwd /path/to/project` to select another project. A shared AI conversation sends text history and accepts complete prompts through the web or Android message box. `/new` starts another conversation and `/stop` interrupts a running response. Approval requests remain explicit and include commands for approving or declining. The provider's existing local credentials stay on the workstation.
+Use `--cwd /path/to/project` to select another project. A shared AI conversation sends text history and accepts complete prompts through the web or Android message box. `/new` starts another conversation and `/stop` interrupts a running response. When the assistant asks for permission or asks a question, the apps show it on their first screen with buttons to answer. Older apps show the commands for approving or declining instead. The provider's existing local credentials stay on the workstation.
 
 For conversations open in VS Code, **Share AI Workspace** configures `chatgpt.cliExecutable` to a local transport wrapper. Reload that VS Code window once to activate it. The wrapper runs the installed Codex binary with the IDE's original options and lets Remote Code connect to that same process. This avoids the `already has an active writer` error without bypassing conversation ownership. Its local socket and registry are private to your user account. Remove that setting to restore Codex's default startup.
 
@@ -134,7 +142,7 @@ New or unloaded Codex conversations use the managed local app-server socket. Run
 
 ## Share the AI panel
 
-Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Select AI Panel** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.
+Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Share App Window** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.
 
 Only the selected pixels are sent to the relay. Clicking, scrolling, and dragging use coordinates within that panel. Keep its position and width fixed while sharing. If the window changes size, sharing stops so you can select the panel again. Cancel closes the preview without publishing a source.
 
@@ -161,7 +169,7 @@ Open a web or Android client with the same account, select the source, and send 
 
 Ctrl+C in the sharing agent stops sharing. Revoke the workstation from the website to remove access. On reconnect, the agent checks that the same terminal process still exists. Inputs with unknown delivery outcomes require checking the terminal before retrying.
 
-The terminal adapter attaches to tmux. Higher-frame-rate video and per-assistant structured controls remain planned. There is no published npm release yet.
+The terminal adapter attaches to tmux. Higher-frame-rate video remains planned. There is no published npm release yet.
 
 ## Operational tests
 
