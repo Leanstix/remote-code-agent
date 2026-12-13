@@ -71,6 +71,21 @@ test('Wayland native window portal capture and input', {skip: !process.env.REMOT
    await page.waitForFunction(()=>document.querySelector('#scroll').scrollTop > 0);
    await worker.input({type:'drag',points:[await point('#drag'),await point('#drop')],durationMs:600});
    await page.getByText('Dropped',{exact:true}).waitFor();
+
+   // Input goes to the window in front, so the shared one must come forward before it is used.
+   const {choices}=worker.read();
+   const shared=choices.windows.find(window=>window.title==='Remote Code native controls');
+   assert.ok(choices.helped && shared,JSON.stringify(choices));
+   worker.choose(shared.id);
+   const opened=app.waitForEvent('window');
+   await app.evaluate(({BrowserWindow})=>{const cover=new BrowserWindow({width:1100,height:800,title:'Cover'});cover.loadURL('data:text/html,<title>Cover</title><textarea autofocus style="width:100%;height:90vh"></textarea>');});
+   const cover=await opened;
+   await cover.waitForFunction(()=>document.hasFocus() && document.activeElement.tagName==='TEXTAREA');
+   await worker.input({type:'pointer',...await point('#text'),button:'left'});
+   await worker.input({type:'key',key:'A',modifiers:['Primary']});
+   await worker.input({type:'input',text:'Typed into a covered window',enter:false});
+   await page.waitForFunction(()=>document.querySelector('#text').value === 'Typed into a covered window');
+   assert.equal(await cover.evaluate(()=>document.querySelector('textarea').value),'');
   }
   await page.screenshot({path:'test-results/wayland-app.png'});
  } finally {

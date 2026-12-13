@@ -22,9 +22,11 @@ if [[ "${REMOTE_CODE_TEST_DESKTOP:-kde}" == gnome ]]; then
   extension_dir="$XDG_DATA_HOME/gnome-shell/extensions/remote-code-picker-test@local"
   mkdir -p "$extension_dir"
   cp test/wayland/gnome-picker/* "$extension_dir/"
+  mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/remote-code@remotecode.dev"
+  cp scripts/gnome/* "$XDG_DATA_HOME/gnome-shell/extensions/remote-code@remotecode.dev/"
   gsettings set org.gnome.desktop.interface enable-animations false
   gsettings set org.gnome.shell disable-user-extensions false
-  gsettings set org.gnome.shell enabled-extensions "['remote-code-picker-test@local']"
+  gsettings set org.gnome.shell enabled-extensions "['remote-code-picker-test@local', 'remote-code@remotecode.dev']"
   gnome-shell --wayland --headless --virtual-monitor 1280x1000 --wayland-display "$WAYLAND_DISPLAY" >test-results/compositor.log 2>&1 & pids+=($!)
 else
   export XDG_CURRENT_DESKTOP=KDE
@@ -33,6 +35,7 @@ fi
 for attempt in {1..100}; do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep .1; done
 if [[ "$XDG_CURRENT_DESKTOP" == GNOME ]]; then
   gdbus wait --session --timeout 30 org.remote_code.TestPicker
+  gdbus wait --session --timeout 30 dev.remotecode.Windows
 fi
 pipewire >test-results/pipewire.log 2>&1 & pids+=($!)
 wireplumber >test-results/wireplumber.log 2>&1 & pids+=($!)
