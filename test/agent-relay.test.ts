@@ -81,3 +81,18 @@ test('AGENT-HANDSHAKE duplicate ready messages close the connection without leak
   assert.equal(timers.length,1);
  }finally{await f.cleanup();for(const timer of timers)clearInterval(timer);}
 });
+
+test('AGENT-PROMPT the result of input is shown before the next regular picture', async()=>{
+ const f=await fixture();
+ try{
+  const peer=await f.ready();await f.next(peer,'frame');
+  // Wait for the tick after the first picture, so a regular one is almost a second away.
+  const regular=await f.next(peer,'frame');const at=Date.now();
+  f.send(peer,{type:'key',sourceId:'selected',requestId:'key',key:'Enter'});
+  await f.next(peer,'result');
+  await f.next(peer,'frame',value=>value.frameId===regular.frameId+1);
+  assert.ok(Date.now()-at<800,'Took '+(Date.now()-at)+' ms');
+  await f.next(peer,'frame',value=>value.frameId===regular.frameId+2);
+  assert.ok(Date.now()-at<950,'Took '+(Date.now()-at)+' ms');
+ }finally{await f.cleanup();}
+});

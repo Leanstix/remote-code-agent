@@ -51,6 +51,8 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
         if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
       };
       let timer: ReturnType<typeof setInterval> | undefined;
+      let update: (() => Promise<void>) | undefined;
+      const soon: ReturnType<typeof globalThis.setTimeout>[] = [];
       let heartbeat: ReturnType<typeof setInterval> | undefined;
       let awaitingPong = false;
       let reading = false;
@@ -89,7 +91,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
             send({ type: 'sources', sources: [source.info] });
             if (latest) send(latest);
             unsent = false;
-            timer = setInterval(async () => {
+            update = async () => {
               if (reading || finished || stop.signal.aborted) return;
               reading = true;
               try {
@@ -108,7 +110,8 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
                 console.error(`Sharing stopped. ${(error as Error).message}`);
                 stop.abort();
               } finally { reading = false; }
-            }, 1000);
+            };
+            timer = setInterval(update, 1000);
           } else if (['input', 'key', 'pointer', 'scroll', 'drag'].includes(message.type)) {
             if (!ready || stop.signal.aborted || !source.info.interactive || message.sourceId !== source.info.id || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
@@ -121,6 +124,9 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) });
             } finally { writing = false; }
+            // Show what the input did without waiting for the next regular picture.
+            for (const timer of soon.splice(0)) clearTimeout(timer);
+            for (const delay of [150, 450]) soon.push(globalThis.setTimeout(() => void update?.(), delay));
           }
         } catch { socket.close(); }
       });
@@ -130,6 +136,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
       }, { once: true });
       await ended;
       clearInterval(timer);
+      for (const timer of soon) clearTimeout(timer);
       clearInterval(heartbeat);
       clearTimeout(handshake);
       clearTimeout(closing);
