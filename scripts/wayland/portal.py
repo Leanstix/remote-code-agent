@@ -18,6 +18,7 @@ class PortalSession:
         self.stream = None
         self.closed = False
         self.logical_size = (0, 0)
+        self.origin = (0, 0)
         self.clipboard = None
 
     def call(self, interface, method, signature, args, path=PATH):
@@ -85,7 +86,7 @@ class PortalSession:
         if len(streams) != 1 or streams[0][1].get('source_type', 2) != 2:
             raise RuntimeError('The portal must provide exactly one application window. This backend may not support interactive window sharing. Try view-only sharing or an X11 session.')
         if self.interactive and started.get('devices', 0) & 3 != 3:
-            raise RuntimeError('The system picker did not grant both keyboard and pointer input')
+            raise RuntimeError('Clicks and typing were not allowed. Share again and turn on "Allow Remote Interaction" in the picker, or share the window for viewing only')
         self.stream, properties = streams[0]
         self.logical_size = tuple(properties.get('size', (0, 0)))
         result, descriptors = self.connection.call_with_unix_fd_list_sync(
