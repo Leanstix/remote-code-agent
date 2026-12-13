@@ -66,20 +66,28 @@ export async function shareWindow(windowId: string, interactive = false, keepUnl
       try { await worker.keepUnlocked(true); }
       catch (error) { keepUnlocked = false; console.error((error as Error).message); }
     }
-    let sent = -1;
+    let sent: ReturnType<typeof worker.read>['frame'];
+    let validatedAt = 0;
     await shareSource({
       info: { id: sourceId, name: sourceName(portal ? picked?.title || 'Shared window' : window.name), kind: 'window', interactive, keepUnlocked },
       async capture() {
-        await controls?.validate();
         const frame = worker.read().frame;
-        if (frame) {
-          // Desktops send a picture only when something changes, so the latest one stays valid.
-          frames.set(frame.frameId, { at: Date.now(), width: frame.width, height: frame.height, version: frame.geometryVersion });
-          for (const [id, stored] of frames) if (Date.now() - stored.at > 5000) frames.delete(id);
-          if (frame.frameId === sent) return;
-          sent = frame.frameId;
-          return { ...frame, sourceId };
+        if (!frame) return;
+        // Repeated captures on a still window keep the displayed frame valid without
+        // sending the same JPEG again. Changed geometry always needs a new frame ID.
+        const unchanged = sent && (frame.frameId === sent.frameId
+          || (frame.width === sent.width && frame.height === sent.height
+            && frame.geometryVersion === sent.geometryVersion && frame.jpeg === sent.jpeg));
+        const now = Date.now();
+        if (controls && (!unchanged || now - validatedAt >= 1000)) {
+          await controls.validate();
+          validatedAt = now;
         }
+        const displayed = unchanged ? sent! : frame;
+        sent = displayed;
+        frames.set(displayed.frameId, { at: now, width: displayed.width, height: displayed.height, version: displayed.geometryVersion });
+        for (const [id, stored] of frames) if (now - stored.at > 5000) frames.delete(id);
+        if (!unchanged) return { ...displayed, sourceId };
       },
       async input(message) {
         if (!interactive) throw new Error('This window is shared for viewing');

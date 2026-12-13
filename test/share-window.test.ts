@@ -66,7 +66,7 @@ test('WINDOW-DENIED refusing the picker never contacts the relay', options, asyn
 });
 
 test('WINDOW-STILL an unchanged picture stays valid and is not sent again', options, () => using(
-  `frame(1); ${accept}`, true, async f => {
+  `frame(1); setTimeout(() => frame(2), 1000); ${accept}`, true, async f => {
     const peer = await f.ready();
     await f.next(peer, 'frame');
     await setTimeout(6500);
