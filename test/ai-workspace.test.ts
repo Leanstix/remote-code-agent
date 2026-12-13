@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { aiWorkspace } from '../src/assistants/workspace.js';
+import { shareSources } from '../src/share.js';
+import type { SharedSource } from '../src/source.js';
+import { fixture } from './support/agent.js';
+
+test('one project share discovers both providers and opens independent conversations over the relay', async () => {
+  const opened: {provider:string;id:string;cwd:string;input:string[];closed:boolean}[]=[];
+  const collection=aiWorkspace('/project',{
+    async list(provider,cwd){assert.equal(cwd,'/project');return [{provider,id:provider+'-old',name:provider+' existing'}];},
+    async open(provider,id,cwd){
+      const record={provider,id,cwd,input:[] as string[],closed:false};opened.push(record);
+      let text='Ready '+provider,previous='';
+      const source:SharedSource={info:{id:provider+'-'+opened.length,name:provider,kind:'chat',interactive:true,provider,sessionId:id==='new'?provider+'-new':id},
+        async capture(){if(text===previous)return;previous=text;return {type:'screen',sourceId:source.info.id,text};},
+        async input(message){record.input.push(message.text!);text='Response '+message.text;},async close(){record.closed=true;}};
+      return source;
+    },
+  });
+  const f=await fixture({start:()=>shareSources(collection)});
+  try{
+    const peer=await f.ready();const manager=peer.sources[0];assert.equal(manager.aiWorkspace,true);
+    const catalog=await f.next(peer,'screen',m=>m.sourceId===manager.id);
+    assert.deepEqual(catalog.sessions.map((s:any)=>s.provider),['codex','claude']);
+    f.send(peer,{type:'input',requestId:'new',sourceId:manager.id,text:'/new claude',enter:true});
+    const list=await f.next(peer,'sources',m=>m.sources.length===2);
+    const child=list.sources.find((s:any)=>s.provider==='claude');
+    assert.equal(child.workspaceId,manager.id);
+    assert.equal((await f.next(peer,'result')).openedSourceId,child.id);
+    assert.equal((await f.next(peer,'screen',m=>m.sourceId===child.id)).text,'Ready claude');
+    f.send(peer,{type:'input',requestId:'prompt',sourceId:child.id,text:'First task',enter:true});
+    assert.equal((await f.next(peer,'result')).ok,true);
+    await f.next(peer,'screen',m=>m.text==='Response First task');
+    f.send(peer,{type:'input',requestId:'open',sourceId:manager.id,text:'/open codex codex-old',enter:true});
+    const other=await f.next(peer,'result');assert.equal(other.ok,true);assert.notEqual(other.openedSourceId,child.id);
+    assert.deepEqual(opened[0].input,['First task']);assert.deepEqual(opened[1].input,[]);
+    f.send(peer,{type:'input',requestId:'again',sourceId:manager.id,text:'/open codex codex-old',enter:true});
+    assert.equal((await f.next(peer,'result')).openedSourceId,other.openedSourceId);assert.equal(opened.length,2);
+    f.send(peer,{type:'input',requestId:'foreign',sourceId:manager.id,text:'/open claude other-project',enter:true});
+    assert.equal((await f.next(peer,'result')).ok,false);assert.equal(opened.length,2);
+    f.send(peer,{type:'input',requestId:'close',sourceId:manager.id,text:'/close '+child.id,enter:true});
+    assert.equal((await f.next(peer,'result')).ok,true);assert.equal(opened[0].closed,true);assert.equal(opened[1].closed,false);
+  }finally{await f.cleanup();}
+  assert.equal(opened[1].closed,true);
+});
+
+test('an unavailable provider does not prevent starting the other provider',async()=>{
+ const collection=aiWorkspace('/project',{
+  async list(provider){if(provider==='codex')throw new Error('Offline');return [{provider,id:'claude-old',name:'Claude task'}];},
+  async open(){throw new Error('Unused');},
+ });
+ const screen=await collection.sources()[0].capture();
+ assert.match(screen!.text as string,/codex: Offline/);assert.equal((screen!.sessions as any[])[0].provider,'claude');
+ await collection.close();
+});
