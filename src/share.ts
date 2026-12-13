@@ -114,7 +114,10 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
                 stop.abort();
               } finally { reading = false; }
             };
-            timer = setInterval(update, 1000);
+            // Window frames already come from an independent capture worker. Relay the latest
+            // picture promptly, while staying below the relay's 100 updates per 10 seconds.
+            timer = setInterval(update, source.info.kind === 'window' ? 150 : 1000);
+            if (source.info.kind === 'window') void update();
           } else if (['input', 'key', 'pointer', 'scroll', 'drag', 'keepUnlocked'].includes(message.type)) {
             if (!ready || stop.signal.aborted || !source.info.interactive || message.sourceId !== source.info.id || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
@@ -133,9 +136,11 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) });
             } finally { writing = false; }
-            // Show what the input did without waiting for the next regular picture.
-            for (const timer of soon.splice(0)) clearTimeout(timer);
-            for (const delay of [150, 450]) soon.push(globalThis.setTimeout(() => void update?.(), delay));
+            if (source.info.kind === 'terminal') {
+              // Show what the input did without waiting for the next terminal poll.
+              for (const timer of soon.splice(0)) clearTimeout(timer);
+              for (const delay of [150, 450]) soon.push(globalThis.setTimeout(() => void update?.(), delay));
+            }
           }
         } catch { socket.close(); }
       });

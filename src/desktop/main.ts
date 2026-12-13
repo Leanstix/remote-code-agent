@@ -50,7 +50,7 @@ async function run() {
         const { width, height } = image.getSize();
         const jpeg = boundedJpeg(quality => image.toJPEG(quality));
         emit({ type: 'frame', frameId: ++frameId, width, height, jpeg });
-        await setTimeout(750);
+        await setTimeout(200);
       }
     }
   } catch (error) {

@@ -20,7 +20,7 @@ try {
     try { process.kill(Number(parentPid), 0); } catch { break; }
     const image = await capture();
     emit({ type: 'frame', frameId: ++frameId, ...image });
-    await setTimeout(750);
+    await setTimeout(200);
   }
 } catch (error) {
   emit({ type: 'error', error: (error as Error).message });
