@@ -30,7 +30,8 @@
     "dist",
     "README.md",
     "scripts/install-desktop.cjs",
-    "scripts/wayland/*.py"
+    "scripts/wayland/*.py",
+    "scripts/gnome/*"
   ],
   "dependencies": {
     "@electron/get": "^5.1.0",

@@ -1,0 +1,7 @@
+{
+  "uuid": "remote-code@remotecode.dev",
+  "name": "Remote Code",
+  "description": "Lets the Remote Code agent bring the window you shared to the front before it clicks or types.",
+  "shell-version": ["46", "47", "48", "49", "50"],
+  "url": "https://github.com/Leanstix/remote-code-agent"
+}

@@ -16,7 +16,7 @@ for (const args of [[], ['--help']]) {
   test(`CLI shows usage for ${args[0] ?? 'no arguments'}`, async () => {
     const result = await cli(...args);
     assert.equal(result.code, 0);
-    for (const command of ['pair --server', 'panes', 'windows', 'share --window', 'share --pane']) assert.ok(result.stdout.includes(command));
+    for (const command of ['pair --server', 'setup', 'panes', 'windows', 'share --window', 'share --pane']) assert.ok(result.stdout.includes(command));
   });
 }
 for (const [label, args, message] of [
