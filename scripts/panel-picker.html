@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self'">
+<title>Share AI panel</title>
+<style>
+body { margin:0; background:#121b18; color:#eef4ef; font:16px system-ui; display:flex; flex-direction:column; height:100vh; }
+header,footer { padding:16px 24px; display:flex; align-items:center; gap:18px; }
+h1 { font-size:20px; margin:0; } p { margin:6px 0 0; color:#b8c6bc; }
+main { flex:1; min-height:0; display:flex; justify-content:center; align-items:center; overflow:hidden; padding:12px; }
+#picture { position:relative; line-height:0; } img { display:block; max-width:100%; max-height:calc(100vh - 180px); }
+#picture { cursor:crosshair; touch-action:none; user-select:none; }
+#selection { display:none; position:absolute; border:2px solid #b2df87; background:#b2df871a; box-sizing:border-box; pointer-events:none; }
+footer { justify-content:flex-end; } button { padding:10px 20px; font:inherit; border-radius:8px; border:1px solid #839b86; background:#22382a; color:#eef4ef; cursor:pointer; }
+button:disabled { opacity:.4; cursor:default; } #status { margin-right:auto; color:#b8c6bc; }
+</style>
+<header><div><h1>Select the AI panel to share</h1><p>Drag around the chat tabs, conversation and input box. Keep this panel in place while sharing.</p></div></header>
+<main><div id="picture"><img id="image" draggable="false" alt="Local window preview"><div id="selection"></div></div></main>
+<footer><span id="status" role="status">Select the area to share.</span><button id="cancel">Cancel</button><button id="share" disabled>Share selected panel</button></footer>
+<script src="panel-picker.js"></script>
+</html>

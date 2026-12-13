@@ -30,6 +30,9 @@
     "dist",
     "README.md",
     "scripts/install-desktop.cjs",
+    "scripts/panel-picker.html",
+    "scripts/panel-picker.js",
+    "scripts/panel-preload.cjs",
     "scripts/wayland/*.py",
     "scripts/gnome/*"
   ],
