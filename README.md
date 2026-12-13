@@ -116,7 +116,9 @@ The separate `Wayland desktop` workflow provisions isolated GNOME and KDE deskto
 
 ## Share an AI conversation directly
 
-In VS Code run **Remote Code: Share AI Chat** to select a Codex or Claude Code conversation from the current project. You can also start from a shell.
+Run **Remote Code: Share AI Workspace** once for a project in VS Code, or run `remote-code share --ai-workspace --cwd /path/to/project`. Open the workspace on web or mobile to use **New Claude Code**, **New Codex**, or continue an existing conversation from either provider. Each opened conversation has its own share, transcript and input target. Return with **AI workspace** to switch providers or open another conversation. **Close share** releases an opened conversation without deleting its saved history.
+
+The shared project fixes the working directory. Remote clients cannot choose arbitrary directories or executable paths. Up to 12 conversations can be open per workspace; provider processes start only when needed. The workstation must remain online. Individual conversation sharing is also available from a shell:
 
 ```sh
 remote-code sessions --provider codex
@@ -126,7 +128,7 @@ remote-code share --provider claude --thread new
 
 Use `--cwd /path/to/project` to select another project. A shared AI conversation sends text history and accepts complete prompts through the web or Android message box. `/new` starts another conversation and `/stop` interrupts a running response. Approval requests remain explicit and include commands for approving or declining. The provider's existing local credentials stay on the workstation.
 
-For conversations open in VS Code, **Share AI Chat** configures `chatgpt.cliExecutable` to a local transport wrapper. Reload that VS Code window once to activate it. The wrapper runs the installed Codex binary with the IDE's original options and lets Remote Code connect to that same process. This avoids the `already has an active writer` error without bypassing conversation ownership. Its local socket and registry are private to your user account. Remove that setting to restore Codex's default startup.
+For conversations open in VS Code, **Share AI Workspace** configures `chatgpt.cliExecutable` to a local transport wrapper. Reload that VS Code window once to activate it. The wrapper runs the installed Codex binary with the IDE's original options and lets Remote Code connect to that same process. This avoids the `already has an active writer` error without bypassing conversation ownership. Its local socket and registry are private to your user account. Remove that setting to restore Codex's default startup.
 
 New or unloaded Codex conversations use the managed local app-server socket. Run `codex app-server daemon start` if it is unavailable. `REMOTE_CODE_CODEX_URL` can select another local app-server transport. Claude Code uses its extension-bundled binary when installed, otherwise `claude` from PATH. `REMOTE_CODE_CLAUDE` can specify its executable.
 
