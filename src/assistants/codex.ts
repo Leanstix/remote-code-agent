@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { connectCodexSession } from './ide-servers.js';
 import { CodexConnection } from './rpc.js';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
@@ -11,7 +12,7 @@ export async function listCodexSessions(cwd?: string) {
   } finally { rpc.close(); }
 }
 
-export function codexSource(rpc: CodexConnection, selected: string, cwd: string): SharedSource {
+export function codexSource(rpc: CodexConnection, selected: string, cwd: string, connect = connectCodexSession): SharedSource {
   const sourceId = randomUUID();
   let threadId = selected;
   let previous = '';
@@ -21,7 +22,7 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string)
   let resumed = false;
   const streaming = new Map<string, string>();
   const requests = new Map<string, { id: number | string; method: string; params: any }>();
-  rpc.onMessage = message => {
+  const receive: CodexConnection['onMessage'] = message => {
     const params = message.params;
     if (message.method === 'serverRequest/resolved') { requests.delete(String(params?.requestId)); return; }
     if (!params || params.threadId !== threadId) return;
@@ -39,6 +40,7 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string)
     if (message.method === 'error') lastError = params.error?.message || 'Codex reported a turn error.';
     if (message.id !== undefined && message.method) requests.set(String(message.id), { id: message.id, method: message.method, params });
   };
+  rpc.onMessage = receive;
   async function thread() {
     if (threadId === 'new') {
       const result = await rpc.call('thread/start', { cwd });
@@ -109,7 +111,20 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string)
         }
         requests.delete(decision[2]); draft = ''; return;
       }
-      if (!resumed) { await rpc.call('thread/resume', { threadId }); resumed = true; }
+      if (!resumed) {
+        try { await rpc.call('thread/resume', { threadId }); }
+        catch (error) {
+          if (!(error instanceof Error) || !error.message.includes('active writer')) throw error;
+          const owner = await connect(threadId);
+          try { await owner.call('thread/resume', { threadId }); }
+          catch {
+            owner.close();
+            throw new Error('This conversation is still owned by the old VS Code connection. Reload that VS Code window once to activate shared sessions, then resend your message.');
+          }
+          rpc.close(); rpc = owner; rpc.onMessage = receive;
+        }
+        resumed = true;
+      }
       if (activeTurn) throw new Error('Codex is working. Wait for the response or send /stop.');
       await rpc.call('turn/start', { threadId, input: [{ type: 'text', text }] });
       draft = ''; lastError = '';
@@ -119,7 +134,7 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string)
 }
 
 export async function shareCodex(threadId: string, cwd = process.cwd()) {
-  const rpc = await new CodexConnection().open();
+  const rpc = await connectCodexSession(threadId);
   const source = codexSource(rpc, threadId, cwd);
   try {
     await source.capture();

@@ -69,3 +69,30 @@ test('failed AI sends can be corrected without duplicating the previous draft', 
   await source.input({ type: 'input', text: 'Corrected prompt', enter: true });
   assert.deepEqual(submissions, ['First prompt', 'Corrected prompt']);
 });
+
+test('an active-writer collision routes the follow-up through the owning IDE connection', async () => {
+  const sent: string[] = [];
+  let replaced = false;
+  const original = {
+    onMessage: () => {},
+    async call(method: string) {
+      if (method === 'thread/resume') throw new Error('thread chosen-session already has an active writer');
+      return {};
+    },
+    close() { replaced = true; },
+  } as unknown as CodexConnection;
+  const owner = {
+    onMessage: () => {},
+    async call(method: string, params: any) {
+      if (method === 'turn/start') sent.push(params.input[0].text);
+      return { thread: { turns: [] } };
+    },
+    close() {},
+  } as unknown as CodexConnection;
+  const source = codexSource(original, 'chosen-session', '/tmp/project', async id => {
+    assert.equal(id, 'chosen-session'); return owner;
+  });
+  await source.input({ type: 'input', text: 'Follow up in the existing conversation', enter: true });
+  assert.equal(replaced, true);
+  assert.deepEqual(sent, ['Follow up in the existing conversation']);
+});

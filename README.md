@@ -126,11 +126,13 @@ remote-code share --provider claude --thread new
 
 Use `--cwd /path/to/project` to select another project. A shared AI conversation sends text history and accepts complete prompts through the web or Android message box. `/new` starts another conversation and `/stop` interrupts a running response. Approval requests remain explicit and include commands for approving or declining. The provider's existing local credentials stay on the workstation.
 
-Codex uses the managed local app-server socket. Run `codex app-server daemon start` if it is unavailable. `REMOTE_CODE_CODEX_URL` can select another local app-server transport. Claude Code uses its extension-bundled binary when installed, otherwise `claude` from PATH. `REMOTE_CODE_CLAUDE` can specify its executable.
+For conversations open in VS Code, **Share AI Chat** configures `chatgpt.cliExecutable` to a local transport wrapper. Reload that VS Code window once to activate it. The wrapper runs the installed Codex binary with the IDE's original options and lets Remote Code connect to that same process. This avoids the `already has an active writer` error without bypassing conversation ownership. Its local socket and registry are private to your user account. Remove that setting to restore Codex's default startup.
+
+New or unloaded Codex conversations use the managed local app-server socket. Run `codex app-server daemon start` if it is unavailable. `REMOTE_CODE_CODEX_URL` can select another local app-server transport. Claude Code uses its extension-bundled binary when installed, otherwise `claude` from PATH. `REMOTE_CODE_CLAUDE` can specify its executable.
 
 ## Share the AI panel
 
-Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Share AI Chat** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.
+Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Select AI Panel** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.
 
 Only the selected pixels are sent to the relay. Clicking, scrolling, and dragging use coordinates within that panel. Keep its position and width fixed while sharing. If the window changes size, sharing stops so you can select the panel again. Cancel closes the preview without publishing a source.
 
