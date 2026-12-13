@@ -3,6 +3,8 @@ export type SourceInfo = {
   name: string;
   kind: 'terminal' | 'window';
   interactive: boolean;
+  // Set only where the workstation can be kept from locking itself.
+  keepUnlocked?: boolean;
 };
 
 // The relay rejects longer names, and assistants often put long task summaries in terminal titles.
@@ -32,5 +34,6 @@ export type SharedSource = {
   info: SourceInfo;
   capture(): Promise<SourceMessage | undefined>;
   input(message: SourceInput): Promise<void>;
+  keepUnlocked?(on: boolean): Promise<void>;
   close(): Promise<void>;
 };

@@ -7,9 +7,9 @@ import { fakeHelper } from './support/helper.js';
 
 const options = { skip: process.platform !== 'linux' && 'Uses the Linux portal adapter', timeout: 30_000 };
 const accept = `onInput(message => emit({ type: 'result', requestId: message.requestId, ok: true }));`;
-async function using(body: string, interactive: boolean, run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>) {
+async function using(body: string, interactive: boolean, run: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>, keepUnlocked = false) {
   const helper = await fakeHelper(body);
-  const f = await fixture({ start: () => shareWindow('portal:window', interactive) });
+  const f = await fixture({ start: () => shareWindow('portal:window', interactive, keepUnlocked) });
   try { await run(f); } finally { await f.cleanup(); await helper.close(); }
 }
 
@@ -116,6 +116,51 @@ test('WINDOW-IDENTIFY without the add-on explains that the window must stay in f
     assert.doesNotMatch(printed.at(-1)!, /setup/);
   } finally { if (before === undefined) delete process.env.XDG_CURRENT_DESKTOP; else process.env.XDG_CURRENT_DESKTOP = before; }
 });
+
+// The helper answers like the real one and reports its state as the error of a key press.
+const unlocking = `frame(1); let held = false; onInput(message => {
+  if ('keepUnlocked' in message) { held = message.keepUnlocked; emit({ type: 'result', requestId: message.requestId, ok: true }); }
+  else emit({ type: 'result', requestId: message.requestId, ok: false, error: 'held ' + held }); });`;
+const held = async (f: any, peer: any) => {
+  f.send(peer, { type: 'key', sourceId: peer.sources[0].id, requestId: 'state', key: 'Enter' });
+  return (await f.next(peer, 'result')).error;
+};
+
+test('UNLOCKED the computer locks as usual until someone chooses otherwise, and the choice can be undone', options, () => using(unlocking, true, async f => {
+  const peer = await f.ready(), sourceId = peer.sources[0].id;
+  assert.equal(peer.sources[0].keepUnlocked, false);
+  assert.equal(await held(f, peer), 'held false');
+  for (const on of [true, false]) {
+    f.send(peer, { type: 'keepUnlocked', sourceId, requestId: 'switch', on });
+    assert.equal((await f.next(peer, 'sources')).sources[0].keepUnlocked, on);
+    assert.deepEqual(await f.next(peer, 'result'), { type: 'result', requestId: 'switch', ok: true });
+    assert.equal(await held(f, peer), `held ${on}`);
+  }
+}));
+
+test('UNLOCKED can be chosen when sharing starts and is still shown after reconnecting', options, () => using(unlocking, true, async f => {
+  const peer = await f.ready();
+  assert.equal(peer.sources[0].keepUnlocked, true);
+  assert.equal(await held(f, peer), 'held true');
+  peer.socket.terminate();
+  assert.equal((await f.ready(1)).sources[0].keepUnlocked, true);
+}, true));
+
+test('UNLOCKED a desktop that refuses is reported and the window is shared anyway', options, () => using(
+  `frame(1); onInput(message => emit({ type: 'result', requestId: message.requestId, ok: false, error: 'This desktop does not let applications keep it unlocked.' }));`, true, async f => {
+    const peer = await f.ready();
+    assert.equal(peer.sources[0].keepUnlocked, false);
+    f.send(peer, { type: 'keepUnlocked', sourceId: peer.sources[0].id, requestId: 'switch', on: true });
+    const result = await f.next(peer, 'result');
+    assert.equal(result.ok, false); assert.match(result.error, /does not let applications/);
+    assert.equal(peer.messages.some((message: any) => message.type === 'sources'), false);
+  }, true));
+
+test('UNLOCKED view-only viewers cannot change it', options, () => using(unlocking, false, async f => {
+  const peer = await f.ready();
+  f.send(peer, { type: 'keepUnlocked', sourceId: peer.sources[0].id, requestId: 'switch', on: true });
+  assert.equal((await f.next(peer, 'result')).ok, false);
+}));
 
 test('WINDOW-LIST Wayland offers only the system picker', options, async () => {
   const helper = await fakeHelper('');

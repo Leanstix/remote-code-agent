@@ -96,3 +96,16 @@ test('AGENT-PROMPT the result of input is shown before the next regular picture'
   assert.ok(Date.now()-at<950,'Took '+(Date.now()-at)+' ms');
  }finally{await f.cleanup();}
 });
+
+test('UNLOCKED sources without the choice and malformed requests are refused and sharing continues', async()=>{
+ const f=await fixture();
+ try{
+  const peer=await f.ready();assert.equal('keepUnlocked' in peer.sources[0],false);
+  const ask=async(on:unknown)=>{f.send(peer,{type:'keepUnlocked',sourceId:'selected',requestId:'switch',on});return f.next(peer,'result');};
+  assert.match((await ask(true)).error,/cannot keep the computer unlocked/);
+  const changes:boolean[]=[];f.source.keepUnlocked=async on=>{changes.push(on);};
+  assert.equal((await ask('yes')).ok,false);assert.deepEqual(changes,[]);
+  assert.equal((await ask(true)).ok,true);assert.deepEqual(changes,[true]);
+  assert.deepEqual(f.inputs,[]);
+ }finally{await f.cleanup();}
+});

@@ -25,6 +25,8 @@ export async function share(paneId: string, interactive: boolean) {
   });
 }
 
+const unlockedNotice = 'The computer stays unlocked while this window is shared. Anyone at it can use it.';
+
 // `handshake` bounds connection setup. `heartbeat` is the ping interval; silence for
 // a whole interval means the link is dead even when the socket still looks open.
 export type ShareTiming = { handshake: number; heartbeat: number; reconnect: number; closing: number };
@@ -43,6 +45,7 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
   let missed = 0;
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
+  if (source.info.keepUnlocked) console.log(unlockedNotice);
   console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
   try {
     while (!stop.signal.aborted) {
@@ -112,14 +115,20 @@ export async function shareSource(source: SharedSource, options: Partial<ShareTi
               } finally { reading = false; }
             };
             timer = setInterval(update, 1000);
-          } else if (['input', 'key', 'pointer', 'scroll', 'drag'].includes(message.type)) {
+          } else if (['input', 'key', 'pointer', 'scroll', 'drag', 'keepUnlocked'].includes(message.type)) {
             if (!ready || stop.signal.aborted || !source.info.interactive || message.sourceId !== source.info.id || writing) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: 'Source is busy or view only' });
               return;
             }
             writing = true;
             try {
-              await source.input(message as SourceInput);
+              if (message.type === 'keepUnlocked') {
+                if (!source.keepUnlocked || typeof message.on !== 'boolean') throw new Error('This source cannot keep the computer unlocked');
+                await source.keepUnlocked(message.on);
+                source.info.keepUnlocked = message.on;
+                send({ type: 'sources', sources: [source.info] });
+                console.log(message.on ? unlockedNotice : 'The computer can lock itself again.');
+              } else await source.input(message as SourceInput);
               send({ type: 'result', requestId: message.requestId, ok: true });
             } catch (error) {
               send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) });

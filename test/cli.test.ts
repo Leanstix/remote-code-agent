@@ -23,7 +23,7 @@ for (const [label, args, message] of [
   ['an unknown command', ['unknown'], /remote-code pair/], ['sharing without a target', ['share'], /share --pane/],
   ['pairing without a server', ['pair'], /pair --server/], ['an unknown option', ['share', '--panes', '%0'], /Unknown option/],
   ['a missing option value', ['pair', '--server'], /server/], ['two targets', ['share', '--pane', '%0', '--window', 'window:1:0'], /Choose one/],
-  ['an insecure server', ['pair', '--server', 'http://relay.example'], /Use HTTPS/], ['an inexact pane', ['share', '--pane', 'main'], /exact pane ID/],
+  ['keeping a terminal unlocked', ['share', '--pane', '%0', '--keep-unlocked'], /is for shared windows/], ['an insecure server', ['pair', '--server', 'http://relay.example'], /Use HTTPS/], ['an inexact pane', ['share', '--pane', 'main'], /exact pane ID/],
 ] as [string, string[], RegExp][]) {
   test(`CLI rejects ${label} with a readable message and a failing exit code`, async () => {
     const result = await cli(...args);
@@ -32,3 +32,12 @@ for (const [label, args, message] of [
     assert.doesNotMatch(result.stderr, /\n\s+at /, 'Stack traces are not user guidance');
   });
 }
+
+test('CLI lists windows as JSON for other programs', { skip: process.platform !== 'linux' && 'Uses the Linux portal adapter' }, async () => {
+  const before = process.env.WAYLAND_DISPLAY; process.env.WAYLAND_DISPLAY = 'wayland-test';
+  try {
+    const result = await cli('windows', '--json');
+    assert.equal(result.code, 0);
+    assert.deepEqual(JSON.parse(result.stdout).map((window: { id: string }) => window.id), ['portal:window']);
+  } finally { if (before === undefined) delete process.env.WAYLAND_DISPLAY; else process.env.WAYLAND_DISPLAY = before; }
+});

@@ -49,7 +49,7 @@ async function askInTerminal(question: string) {
   try { return await terminal.question(question); } finally { terminal.close(); }
 }
 
-export async function shareWindow(windowId: string, interactive = false) {
+export async function shareWindow(windowId: string, interactive = false, keepUnlocked = false) {
   const window = (await listWindows()).find(window => window.id === windowId);
   if (!window) throw new Error('Select an exact window ID from remote-code windows');
   const portal = windowId === 'portal:window';
@@ -62,9 +62,13 @@ export async function shareWindow(windowId: string, interactive = false) {
     const { choices } = await waitForDesktop(worker, portal);
     const picked = choices && await identifyWindow(choices, process.stdin.isTTY ? askInTerminal : undefined);
     if (picked) worker.choose(picked.id);
+    if (keepUnlocked) {
+      try { await worker.keepUnlocked(true); }
+      catch (error) { keepUnlocked = false; console.error((error as Error).message); }
+    }
     let sent = -1;
     await shareSource({
-      info: { id: sourceId, name: sourceName(portal ? picked?.title || 'Shared window' : window.name), kind: 'window', interactive },
+      info: { id: sourceId, name: sourceName(portal ? picked?.title || 'Shared window' : window.name), kind: 'window', interactive, keepUnlocked },
       async capture() {
         await controls?.validate();
         const frame = worker.read().frame;
@@ -89,6 +93,7 @@ export async function shareWindow(windowId: string, interactive = false) {
         }
         if (portal) await worker.input(message); else await controls!.input(message);
       },
+      keepUnlocked: on => worker.keepUnlocked(on),
       async close() { worker.close(); },
     });
   } finally { worker.close(); }
