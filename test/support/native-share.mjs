@@ -35,13 +35,14 @@ export async function verifySharedWindowFrames({application,page,window,sourceId
   assert.equal(source.kind,'window');assert.equal(source.interactive,true);
   const first=await next('frame');
   await page.locator('#answer').evaluate(button=>{button.textContent='Answer question';});
+  // A picture stays valid for five seconds after another one replaced it, however long the desktop took to show the change.
+  await next('frame',frame=>frame.frameId!==first.frameId);
   await setTimeout(5200);
   const pointer=await point('#answer');
   const input=(requestId,frameId)=>socket.send(JSON.stringify({type:'pointer',requestId,sourceId:source.id,frameId,...pointer,button:'left'}));
   input('expired',first.frameId);const expired=await next('result',m=>m.requestId==='expired');
   assert.equal(expired.ok,false);assert.match(expired.error,/changed or expired/);
   assert.equal(await page.locator('#answer').textContent(),'Answer question');
-  const recent=messages.filter(m=>m.type==='frame').at(-1)??await next('frame');
   messages.length=0;
   await application.evaluate(({BrowserWindow},bounds)=>BrowserWindow.getAllWindows()[0].setBounds({...bounds,width:bounds.width+140}),window.bounds);
   await next('sources',message=>message.sources.length===0);
