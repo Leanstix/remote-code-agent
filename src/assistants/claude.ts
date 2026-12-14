@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
-import { approval, listed, question, recent, toolStep, type Entry } from './conversation.js';
+import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
 
 export async function claudeExecutable() {
   if (process.env.REMOTE_CODE_CLAUDE) return process.env.REMOTE_CODE_CLAUDE;
@@ -73,9 +73,9 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
   let entries: Entry[] = [];
   let title = '';
   const asking = (request: any) => request.tool_name === 'AskUserQuestion' && Array.isArray(request.input?.questions);
+  const asked = (request: any): Asked[] => request.input.questions.map((item: any) => ({ id: item.question, question: item.question, options: item.options ?? [], many: !!item.multiSelect }));
   const waiting = () => listed([...approvals].map(([id, request]) => {
-    if (asking(request)) return question(id, request.input.questions.map((item: any) => ({ id: item.question, question: item.question,
-      options: (item.options ?? []).map((option: any) => option.label), ...(item.multiSelect ? { many: true } : {}) })));
+    if (asking(request)) return question(id, asked(request));
     const step = toolStep(request.tool_name, request.input);
     return approval(id, step.ask, [step.detail, request.input?.description].filter(Boolean).join('\n'));
   }));
@@ -130,19 +130,13 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
         if (!request || !child) throw new Error('That request is no longer pending.');
         if (decision[1] === 'answer') {
           if (!asking(request)) throw new Error('This is an approval request.');
-          const values = JSON.parse(decision[3] ?? '{}');
-          const answers: Record<string, string> = {};
-          for (const { question: asked } of request.input.questions) {
-            if (!Array.isArray(values[asked]) || !values[asked].length || !values[asked].every((value: unknown) => typeof value === 'string')) throw new Error('Provide an answer for ' + asked);
-            answers[asked] = values[asked].join(', ');
-          }
+          const answers = Object.fromEntries(answersTo(asked(request), decision[3]).map(item => [item.id, item.answers.join(', ')]));
           request.input = { ...request.input, answers };
         }
         child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: decision[2],
           response: decision[1] !== 'decline' ? { behavior: 'allow', updatedInput: request.input } : { behavior: 'deny', message: 'Declined remotely' } } }) + '\n');
         approvals.delete(decision[2]); return;
       }
-      if (active) throw new Error('Claude Code is working. Wait for its response or send /stop.');
       if (!child) {
         const executable = await claudeExecutable();
         const exists = (await listClaudeSessions(cwd)).some(session => session.id === sessionId);
@@ -156,6 +150,8 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
         createInterface({ input: current.stdout }).on('line', line => {
           try {
             const event = JSON.parse(line);
+            // A message sent while it worked may start a turn of its own after the first one ends.
+            if (event.type === 'system' && event.subtype === 'init' || event.type === 'assistant' || event.type === 'stream_event') active = true;
             if (event.type === 'control_request' && event.request?.subtype === 'can_use_tool') approvals.set(event.request_id, event.request);
             if (event.type === 'assistant') { const text = contentText(event.message?.content); if (text) output = (output + '\n\nClaude Code\n' + text).slice(-60_000); entries = recent([...entries, ...entriesFrom('assistant', event.message?.content)]); partial = ''; }
             if (event.type === 'user' && Array.isArray(event.message?.content)) {
@@ -169,7 +165,9 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
         });
         await new Promise<void>((resolve, reject) => { current.once('spawn', resolve); current.once('error', reject); });
       }
-      active = true; partial = failure = '';
+      // Claude Code reads what arrives while it works at its next step, so the words it is still writing stay.
+      if (!active) partial = '';
+      active = true; failure = '';
       output = (output + '\n\nYou\n' + text).slice(-60_000);
       entries = recent([...entries, { who: 'you', text }]);
       child.stdin.write(JSON.stringify({ type: 'user', session_id: sessionId, message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n');

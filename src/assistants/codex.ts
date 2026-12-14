@@ -3,7 +3,7 @@ import { connectCodexSession } from './ide-servers.js';
 import { CodexConnection } from './rpc.js';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource, type SourceInfo } from '../source.js';
-import { approval, listed, question, recent, type Entry } from './conversation.js';
+import { answersTo, approval, listed, question, recent, type Asked, type Entry } from './conversation.js';
 
 export async function listCodexSessions(cwd?: string) {
   const rpc = await new CodexConnection().open();
@@ -71,9 +71,10 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
     if (item.type === 'mcpToolCall') return [{ who: 'step', text: 'Used ' + item.server + '/' + item.tool }];
     return [];
   }
+  const asked = (params: any): Asked[] => (params.questions ?? []).map((item: any) => ({ id: item.id, question: item.question || item.header || item.id,
+    options: (item.options ?? []).map((option: any) => typeof option === 'string' ? { label: option } : option) }));
   const waiting = () => listed([...requests].map(([id, { method, params }]) => {
-    if (method === 'item/tool/requestUserInput') return question(id, (params.questions ?? []).map((item: any) => ({ id: item.id, question: item.question ?? item.header ?? item.id,
-      options: (item.options ?? []).map((option: any) => typeof option === 'string' ? option : option.label) })));
+    if (method === 'item/tool/requestUserInput') return question(id, asked(params));
     if (method === 'item/commandExecution/requestApproval') return approval(id, 'Run this command?', [params.command, params.reason].filter(Boolean).join('\n'));
     if (method === 'item/fileChange/requestApproval') return approval(id, 'Change these files?', params.reason);
   }));
@@ -124,13 +125,7 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
         if (!request) throw new Error('That request has already been resolved.');
         if (decision[1] === 'answer') {
           if (request.method !== 'item/tool/requestUserInput') throw new Error('This is an approval request.');
-          const values = JSON.parse(decision[3] ?? '{}');
-          const answers: Record<string, { answers: string[] }> = {};
-          for (const question of request.params.questions) {
-            if (!Array.isArray(values[question.id]) || !values[question.id].every((value: unknown) => typeof value === 'string')) throw new Error('Provide an answer for ' + question.id);
-            answers[question.id] = { answers: values[question.id] };
-          }
-          rpc.answer(request.id, { answers });
+          rpc.answer(request.id, { answers: Object.fromEntries(answersTo(asked(request.params), decision[3]).map(item => [item.id, { answers: item.answers }])) });
         } else {
           if (!['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(request.method)) throw new Error('Respond to this request in VS Code.');
           rpc.answer(request.id, { decision: decision[1] === 'approve' ? 'accept' : 'decline' });
@@ -151,8 +146,18 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
         }
         resumed = true;
       }
-      if (activeTurn) throw new Error('Codex is working. Wait for the response or send /stop.');
-      await rpc.call('turn/start', { threadId, input: [{ type: 'text', text }] });
+      const input = [{ type: 'text', text }];
+      if (activeTurn) {
+        // Added to the work in progress. If that ended a moment ago, it starts the next turn instead.
+        const working = activeTurn;
+        try { await rpc.call('turn/steer', { threadId, input, expectedTurnId: working }); draft = ''; return; }
+        catch {
+          const turns = (await thread()).turns ?? [];
+          activeTurn = turns.find((turn: any) => turn.status === 'inProgress')?.id;
+          if (activeTurn) throw new Error('Codex cannot take a message during this step. Send it again in a moment, or send /stop.');
+        }
+      }
+      await rpc.call('turn/start', { threadId, input });
       draft = ''; lastError = '';
     },
     async close() { rpc.close(); },

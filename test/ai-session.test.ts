@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { WebSocketServer } from 'ws';
 import { CodexConnection } from '../src/assistants/rpc.js';
+import { claudeSource } from '../src/assistants/claude.js';
 import { codexSource } from '../src/assistants/codex.js';
 import { shareSource } from '../src/share.js';
 import { fixture } from './support/agent.js';
@@ -68,6 +73,50 @@ test('failed AI sends can be corrected without duplicating the previous draft', 
   fail = false;
   await source.input({ type: 'input', text: 'Corrected prompt', enter: true });
   assert.deepEqual(submissions, ['First prompt', 'Corrected prompt']);
+});
+
+test('AI-STEER a message sent while Codex works joins that turn, or starts the next one if it just ended', async () => {
+  const calls: any[] = []; let refuse = false, turns: any[] = [{ id: 'now', status: 'inProgress', items: [] }];
+  const rpc = { onMessage: () => {}, close() {}, async call(method: string, params: any) {
+    if (method.startsWith('turn/')) calls.push([method, params.expectedTurnId, params.input[0].text]);
+    if (method === 'turn/steer' && refuse) throw new Error('expected turn mismatch');
+    return { thread: { turns } };
+  } } as unknown as CodexConnection;
+  const source = codexSource(rpc, 'chosen-session', '/tmp/project'), send = (text: string) => source.input({ type: 'input', text, enter: true });
+  await source.capture(); await send('Also check the cart');
+  refuse = true; await assert.rejects(send('And the header'), /cannot take a message during this step/);
+  turns = []; await source.capture(); turns = [{ id: 'now', status: 'inProgress', items: [] }]; await source.capture(); turns = [];
+  await send('And the footer');
+  assert.deepEqual(calls, [['turn/steer', 'now', 'Also check the cart'], ['turn/steer', 'now', 'And the header'], ['turn/steer', 'now', 'And the footer'], ['turn/start', undefined, 'And the footer']]);
+});
+
+test('AI-STEER Claude Code takes messages while it works, in the same turn or one after it', { skip: process.platform === 'win32' }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'remote-code-steer-')), executable = join(directory, 'claude');
+  await writeFile(executable, `#!${process.execPath}
+const say = value => console.log(JSON.stringify(value)), write = text => say({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const text = JSON.parse(line).message?.content;
+  if (text === 'Start') { say({ type: 'system', subtype: 'init' }); say({ type: 'stream_event', event: { delta: { type: 'text_delta', text: 'Half a' } } }); }
+  if (text === 'During') { write('Heard During'); say({ type: 'result' }); setTimeout(() => say({ type: 'system', subtype: 'init' }), 150); }
+  if (text === 'Finish') { write('Heard Finish'); say({ type: 'result' }); }
+});
+`);
+  await chmod(executable, 0o755);
+  const before = { claude: process.env.REMOTE_CODE_CLAUDE, config: process.env.CLAUDE_CONFIG_DIR };
+  process.env.REMOTE_CODE_CLAUDE = executable; process.env.CLAUDE_CONFIG_DIR = directory;
+  const source = await claudeSource('new', directory), send = (text: string) => source.input({ type: 'input', text, enter: true });
+  let frame: any; const until = async (check: () => unknown) => { for (let i = 0; i < 300; i++) { frame = await source.capture() ?? frame; if (check()) return; await setTimeout(10); } throw new Error('Timed out'); };
+  const said = () => frame.messages.map((entry: any) => entry.text);
+  try {
+    await send('Start'); await until(() => said().includes('Half a')); assert.equal(source.info.status, 'working');
+    await send('During'); await until(() => source.info.status === 'ready'); assert.deepEqual(said(), ['Start', 'During', 'Heard During']);
+    await until(() => source.info.status === 'working');
+    await send('Finish'); await until(() => source.info.status === 'ready'); assert.deepEqual(said().slice(-2), ['Finish', 'Heard Finish']);
+  } finally {
+    await source.close();
+    for (const [name, value] of [['REMOTE_CODE_CLAUDE', before.claude], ['CLAUDE_CONFIG_DIR', before.config]] as const) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('an active-writer collision routes the follow-up through the owning IDE connection', async () => {
