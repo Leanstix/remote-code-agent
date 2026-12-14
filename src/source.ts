@@ -1,4 +1,5 @@
 import type { Waiting } from './assistants/conversation.js';
+import type { Setting } from './assistants/settings.js';
 
 export type SourceInfo = {
   id: string;
@@ -13,6 +14,7 @@ export type SourceInfo = {
   sessionId?: string;
   status?: 'working' | 'ready';
   waiting?: Waiting[];
+  settings?: Setting[];
 };
 
 // The relay rejects longer names, and assistants often put long task summaries in terminal titles.

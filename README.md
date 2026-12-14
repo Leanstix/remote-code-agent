@@ -136,6 +136,14 @@ remote-code share --provider claude --thread new
 
 Use `--cwd /path/to/project` to select another project. A shared AI conversation sends text history and accepts complete prompts through the web or Android message box. `/new` starts another conversation and `/stop` interrupts a running response. When the assistant asks for permission or asks a question, the apps show it on their first screen with buttons to answer. Older apps show the commands for approving or declining instead. The provider's existing local credentials stay on the workstation.
 
+Buttons under the message box in the apps change three things about the assistant:
+
+- **Permissions**: Claude Code offers Ask first, Allow edits, Auto, and Plan only. Codex offers Ask first, Allow in project, Auto, and Read only. With Auto, a safety check reviews actions instead of you, so it can still ask or refuse now and then.
+- **Model**: the models your own Claude Code or Codex lists.
+- **Reasoning**: how deeply that model thinks.
+
+Claude Code applies a change right away, Codex from its next response. The choice is remembered for that project folder only, in `assistants.json` beside `device.json` in `~/.remote-code`, and is used by every conversation Remote Code starts or continues there. Other folders keep what Claude Code and Codex are set to. Plan only lasts for its conversation. Delete the folder's entry from the file to go back. Anyone signed in to your Remote Code account can change these on a source shared with control, just as they can approve requests. Modes that remove every check are never offered, and the agent refuses them.
+
 For conversations open in VS Code, **Share AI Workspace** configures `chatgpt.cliExecutable` to a local transport wrapper. Reload that VS Code window once to activate it. The wrapper runs the installed Codex binary with the IDE's original options and lets Remote Code connect to that same process. This avoids the `already has an active writer` error without bypassing conversation ownership. Its local socket and registry are private to your user account. Remove that setting to restore Codex's default startup.
 
 New or unloaded Codex conversations use the managed local app-server socket. Run `codex app-server daemon start` if it is unavailable. `REMOTE_CODE_CODEX_URL` can select another local app-server transport. Claude Code uses its extension-bundled binary when installed, otherwise `claude` from PATH. `REMOTE_CODE_CLAUDE` can specify its executable.

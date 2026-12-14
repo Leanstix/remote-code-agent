@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
+import { claudeControls, claudeFlags, claudePermissions, claudeSettings, readApplied, readClaude, type ClaudeState } from './claude-settings.js';
+import { remember, remembered, settingCommand, type Chosen, type SettingId } from './settings.js';
 import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
 
 export async function claudeExecutable() {
@@ -64,6 +66,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
   const sourceId = randomUUID();
   let sessionId = selected === 'new' ? randomUUID() : selected;
   let child: ChildProcessWithoutNullStreams | undefined;
+  let controls: ReturnType<typeof claudeControls> | undefined;
   let active = false;
   let output = '';
   let previous = '';
@@ -98,11 +101,35 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     entries = recent(entries);
   }
   await history();
+  // A plan is for one conversation, so it is never the way the next one starts.
+  let chosen = await remembered('claude', cwd, claudePermissions.map(option => option.value).filter(value => value !== 'plan'));
+  let state: ClaudeState | undefined;
+  const closed = new AbortController();
+  const look = async (wanted = chosen) => readClaude(await claudeExecutable(), cwd, wanted, closed.signal);
+  // Until Claude Code has answered, and with versions that cannot, the apps simply offer no settings.
+  void look().then(found => { state ??= found; }, () => {});
+  async function change(id: SettingId, value: string) {
+    if (!state || !claudeSettings(state).some(item => item.id === id && item.options.some(option => option.value === value))) throw new Error('Claude Code does not offer that here.');
+    const changes: Chosen = { [id]: value };
+    // Some models cannot work in Auto. Asking first is the safe way to go on.
+    if (id === 'model' && state.mode === 'auto' && !state.models.find(model => model.value === value)?.supportsAutoMode) changes.permissions = 'default';
+    const next = { ...chosen, ...changes };
+    if (child && controls) {
+      const { ask } = controls;
+      if (next.permissions && next.permissions !== state.mode) await ask({ subtype: 'set_permission_mode', mode: next.permissions });
+      if (id === 'model') await ask({ subtype: 'set_model', model: value });
+      if (id === 'effort') await ask({ subtype: 'apply_flag_settings', settings: { effortLevel: value } });
+      state = { ...state, mode: next.permissions ?? state.mode, ...await readApplied(state, ask) };
+    } else state = await look(next);
+    chosen = next;
+    if (changes.permissions !== 'plan') await remember('claude', cwd, changes);
+  }
   const source: SharedSource = {
     info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'claude', sessionId },
     async capture() {
       source.info.status = active ? 'working' : 'ready';
       source.info.waiting = waiting();
+      if (state) source.info.settings = claudeSettings(state);
       // Until something is asked, the project's name is the only thing to call it.
       title ||= entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
       if (title) source.info.name = sourceName('Claude Code · ' + title);
@@ -124,6 +151,8 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       if (!text) return;
       if (text === '/stop') { child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return; }
       if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      const setting = settingCommand(text);
+      if (setting) { await change(setting.id, setting.value); return; }
       const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
       if (decision) {
         const request = approvals.get(decision[2]);
@@ -141,15 +170,21 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
         const executable = await claudeExecutable();
         const exists = (await listClaudeSessions(cwd)).some(session => session.id === sessionId);
         child = spawn(executable, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-          '--permission-prompt-tool', 'stdio', ...(exists ? ['--resume', sessionId] : ['--session-id', sessionId])], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
-        const current = child;
+          '--permission-prompt-tool', 'stdio', ...claudeFlags(chosen), ...(exists ? ['--resume', sessionId] : ['--session-id', sessionId])], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+        const current = child, currentControls = controls = claudeControls(current);
         current.stdin.on('error', () => {});
         current.on('error', error => { failure = error.message; active = false; child = undefined; });
         current.stderr.on('data', chunk => { failure = (failure + String(chunk)).slice(-1500); });
-        current.on('close', () => { if (child === current) { active = false; child = undefined; } });
+        current.on('close', () => { currentControls.end(); if (child === current) { active = false; child = undefined; } });
         createInterface({ input: current.stdout }).on('line', line => {
           try {
             const event = JSON.parse(line);
+            currentControls.receive(event);
+            // Approving a plan, for one, changes what it may do from then on.
+            if (event.type === 'system' && claudePermissions.some(option => option.value === event.permissionMode)) {
+              chosen = { ...chosen, permissions: event.permissionMode };
+              if (state) state = { ...state, mode: event.permissionMode };
+            }
             // A message sent while it worked may start a turn of its own after the first one ends.
             if (event.type === 'system' && event.subtype === 'init' || event.type === 'assistant' || event.type === 'stream_event') active = true;
             if (event.type === 'control_request' && event.request?.subtype === 'can_use_tool') approvals.set(event.request_id, event.request);
@@ -172,7 +207,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       entries = recent([...entries, { who: 'you', text }]);
       child.stdin.write(JSON.stringify({ type: 'user', session_id: sessionId, message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n');
     },
-    async close() { child?.stdin.end(); child?.kill(); },
+    async close() { closed.abort(); child?.stdin.end(); child?.kill(); },
   };
   return source;
 }

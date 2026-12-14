@@ -3,6 +3,8 @@ import { connectCodexSession } from './ide-servers.js';
 import { CodexConnection } from './rpc.js';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource, type SourceInfo } from '../source.js';
+import { codexOverrides, codexPermissions, codexSettings, type CodexState } from './codex-settings.js';
+import { remember, remembered, settingCommand, type Chosen } from './settings.js';
 import { answersTo, approval, listed, question, recent, type Asked, type Entry } from './conversation.js';
 
 export async function listCodexSessions(cwd?: string) {
@@ -22,12 +24,23 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
   let activeTurn: string | undefined;
   let lastError = '';
   let resumed = false;
+  // Chosen here but not yet used: Codex takes new settings with the message that starts its next turn.
+  let chosen: Chosen = {};
+  let state: CodexState = {};
+  let models: any[] = [];
+  const recalled = remembered('codex', cwd, codexPermissions.map(option => option.value)).then(saved => { chosen = saved; });
+  let offered: Promise<void> | undefined;
+  const report = (result: any) => { if (result?.model) state = { model: result.model, effort: result.reasoningEffort ?? undefined, approvalPolicy: result.approvalPolicy, approvalsReviewer: result.approvalsReviewer, sandboxPolicy: result.sandbox }; };
   const streaming = new Map<string, string>();
   const requests = new Map<string, { id: number | string; method: string; params: any }>();
   const receive: CodexConnection['onMessage'] = message => {
     const params = message.params;
     if (message.method === 'serverRequest/resolved') { requests.delete(String(params?.requestId)); return; }
     if (!params || params.threadId !== threadId) return;
+    if (message.method === 'thread/settings/updated' && params.threadSettings) {
+      const { model, effort, approvalPolicy, approvalsReviewer, sandboxPolicy } = params.threadSettings;
+      state = { model, effort: effort ?? undefined, approvalPolicy, approvalsReviewer, sandboxPolicy };
+    }
     if (message.method === 'turn/started') activeTurn = params.turn.id;
     if (message.method === 'turn/completed') {
       activeTurn = undefined;
@@ -46,7 +59,7 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
   async function thread() {
     if (threadId === 'new') {
       const result = await rpc.call('thread/start', { cwd });
-      threadId = result.thread.id; resumed = true;
+      threadId = result.thread.id; resumed = true; report(result);
       info.sessionId = threadId;
     }
     const result = await rpc.call('thread/read', { threadId, includeTurns: true });
@@ -81,7 +94,11 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
   return {
     info,
     async capture() {
+      await recalled;
       const current = await thread();
+      offered ??= rpc.call('model/list', { limit: 100 }).then(result => { if (Array.isArray(result?.data)) models = result.data.filter((item: any) => typeof item?.model === 'string'); }, () => {});
+      state.model ??= current.model ?? undefined; state.effort ??= current.reasoningEffort ?? undefined;
+      info.settings = codexSettings(models, chosen, state);
       if (current.name) info.name = sourceName('Codex · ' + current.name);
       const turns = current.turns ?? [];
       activeTurn = turns.find((turn: any) => turn.status === 'inProgress')?.id;
@@ -119,6 +136,19 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
       if (!text) return;
       if (text === '/new') { threadId = 'new'; resumed = false; requests.clear(); lastError = ''; draft = ''; await thread(); return; }
       if (text === '/stop') { if (activeTurn) await rpc.call('turn/interrupt', { threadId, turnId: activeTurn }); draft = ''; return; }
+      const setting = settingCommand(text);
+      if (setting) {
+        draft = '';
+        await recalled;
+        const { id, value } = setting;
+        if (!codexSettings(models, chosen, state).some(item => item.id === id && item.options.some(option => option.value === value))) throw new Error('Codex does not offer that here.');
+        const next = { ...chosen, [id]: value }, effort = next.effort ?? state.effort, model = models.find(item => item.model === value);
+        // Models differ in how deeply they can reason.
+        if (id === 'model' && effort && !model?.supportedReasoningEfforts?.some((item: any) => item.reasoningEffort === effort)) next.effort = model?.defaultReasoningEffort;
+        chosen = next;
+        await remember('codex', cwd, next);
+        return;
+      }
       const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
       if (decision) {
         const request = requests.get(decision[2]);
@@ -133,11 +163,11 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
         requests.delete(decision[2]); draft = ''; return;
       }
       if (!resumed) {
-        try { await rpc.call('thread/resume', { threadId }); }
+        try { report(await rpc.call('thread/resume', { threadId })); }
         catch (error) {
           if (!(error instanceof Error) || !error.message.includes('active writer')) throw error;
           const owner = await connect(threadId);
-          try { await owner.call('thread/resume', { threadId }); }
+          try { report(await owner.call('thread/resume', { threadId })); }
           catch {
             owner.close();
             throw new Error('This conversation is still owned by the old VS Code connection. Reload that VS Code window once to activate shared sessions, then resend your message.');
@@ -157,7 +187,11 @@ export function codexSource(rpc: CodexConnection, selected: string, cwd: string,
           if (activeTurn) throw new Error('Codex cannot take a message during this step. Send it again in a moment, or send /stop.');
         }
       }
-      await rpc.call('turn/start', { threadId, input });
+      await recalled;
+      const used = chosen, overrides = codexOverrides(used, state);
+      await rpc.call('turn/start', { threadId, input, ...overrides });
+      state = { ...state, ...overrides };
+      if (chosen === used) chosen = {};
       draft = ''; lastError = '';
     },
     async close() { rpc.close(); },
