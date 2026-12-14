@@ -29,8 +29,9 @@ const unlockedNotice = 'The computer stays unlocked while this window is shared.
 
 // `handshake` bounds connection setup. `heartbeat` is the ping interval; silence for
 // a whole interval means the link is dead even when the socket still looks open.
-export type ShareTiming = { handshake: number; heartbeat: number; reconnect: number; closing: number };
-const defaultTiming: ShareTiming = { handshake: 20_000, heartbeat: 15_000, reconnect: 5000, closing: 2000 };
+// `patience` is how long a busy workstation may fail to show a source before it is withdrawn.
+export type ShareTiming = { handshake: number; heartbeat: number; reconnect: number; closing: number; patience: number };
+const defaultTiming: ShareTiming = { handshake: 20_000, heartbeat: 15_000, reconnect: 5000, closing: 2000, patience: 30_000 };
 
 export async function shareSource(source: SharedSource, options: Partial<ShareTiming> = {}) {
   return shareSources({ sources: () => [source], close: () => source.close() }, options);
@@ -52,7 +53,7 @@ export async function shareSources(collection: SourceCollection, options: Partia
   const shutdown = () => stop.abort();
   const latest = new Map<string, SourceMessage>();
   const unsent = new Set<string>();
-  const missed = new Map<string, number>();
+  const missed = new Map<string, { at: number; lost: number }>();
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);
   for (const source of collection.sources()) {
@@ -125,10 +126,12 @@ export async function shareSources(collection: SourceCollection, options: Partia
                 if (unsent.has(source.info.id) && !finished && socket.bufferedAmount < 256_000) { send(latest.get(source.info.id)!); unsent.delete(source.info.id); }
               } catch (error) {
                 // A busy workstation must not end sharing while its owner is away.
-                const count = (missed.get(source.info.id) ?? 0) + 1;
-                missed.set(source.info.id, count);
-                if (error instanceof TemporaryCaptureError && count < 30) {
-                  if (count === 1) console.error(`Capture delayed. ${error.message}`);
+                const before = missed.get(source.info.id), at = performance.now();
+                // A long gap between two attempts is sleep or a lost connection, not a failing source.
+                const lost = before ? before.lost + Math.min(at - before.at, 10_000) : 0;
+                missed.set(source.info.id, { at, lost });
+                if (error instanceof TemporaryCaptureError && lost < timing.patience) {
+                  if (!before) console.error(`Capture delayed. ${error.message}`);
                   continue;
                 }
                 if (collection.remove) { await collection.remove(source.info.id); publish(); console.error(`Session closed. ${(error as Error).message}`); continue; }
