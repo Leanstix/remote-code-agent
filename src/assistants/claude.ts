@@ -7,7 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
 import { claudeControls, claudeFlags, claudePermissions, claudeSettings, readApplied, readClaude, type ClaudeState } from './claude-settings.js';
+import { latestFirst } from './sessions.js';
 import { remember, remembered, settingCommand, type Chosen, type SettingId } from './settings.js';
+import { liveClaude, ownClaude, type LiveClaude } from './claude-live.js';
 import { contentText, projectDirectory, readTranscript, transcriptPath, transcriptStamp, transcriptTitle } from './claude-transcript.js';
 import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
 
@@ -33,15 +35,16 @@ function entriesFrom(type: string, content: any): Entry[] {
 const titles = new Map<string, { stamp: string; title: string }>();
 export async function listClaudeSessions(cwd = process.cwd()) {
   const files = (await readdir(projectDirectory(cwd)).catch(() => [])).filter(name => /^[a-f0-9-]+\.jsonl$/.test(name));
-  const sessions = [];
+  const live = await liveClaude(cwd), sessions = [];
   for (const file of files) {
     const id = file.slice(0, -6), path = transcriptPath(cwd, id), found = await transcriptStamp(path);
     if (!found) continue;
     let known = titles.get(path);
     if (known?.stamp !== found.stamp) titles.set(path, known = { stamp: found.stamp, title: await transcriptTitle(path) });
-    sessions.push({ id, name: known.title || 'Claude Code conversation', cwd });
+    const open = live.get(id);
+    sessions.push({ id, name: known.title || 'Claude Code conversation', cwd, updated: found.updated, ...(open ? { status: open.status, openIn: open.openIn } : {}) });
   }
-  return sessions;
+  return sessions.sort(latestFirst);
 }
 export async function claudeSource(selected: string, cwd = process.cwd()): Promise<SharedSource> {
   if (selected !== 'new' && !/^[a-f0-9-]+$/.test(selected)) throw new Error('Choose a Claude session from remote-code sessions.');
