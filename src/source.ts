@@ -13,6 +13,8 @@ export type SourceInfo = {
   provider?: 'codex' | 'claude';
   sessionId?: string;
   status?: 'working' | 'ready';
+  // Where else on the workstation this conversation is open. It can be watched from here, but not replied to.
+  openIn?: string;
   waiting?: Waiting[];
   settings?: Setting[];
 };

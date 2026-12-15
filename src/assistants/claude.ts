@@ -67,10 +67,18 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     const step = toolStep(request.tool_name, request.input);
     return approval(id, step.ask, [step.detail, request.input?.description].filter(Boolean).join('\n'));
   }));
+  // Set while another Claude Code on this computer, such as the one in VS Code, has this conversation open.
+  let elsewhere: LiveClaude | undefined;
+  let seen: string | undefined;
   async function history() {
-    const path = transcriptPath(cwd, sessionId), text = await readTranscript(path);
+    const reading = sessionId, path = transcriptPath(cwd, reading), found = await transcriptStamp(path);
+    if (!found || found.stamp === seen) return;
+    const text = await readTranscript(path), named = await transcriptTitle(path);
+    // What our own Claude Code says arrives while it says it, so the file is not needed once that runs.
+    if (child || sessionId !== reading) return;
+    seen = found.stamp;
     const sections: string[] = [];
-    entries = [];
+    entries = []; partial = '';
     for (const line of text.split('\n')) {
       try {
         const entry = JSON.parse(line);
@@ -82,10 +90,16 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       } catch {}
     }
     output = sections.join('\n\n').slice(-60_000);
-    title = await transcriptTitle(path);
+    title = named || title;
     entries = recent(entries);
   }
-  await history();
+  // Another Claude Code writes to the same transcript, so reading it again shows what happens there.
+  async function follow() {
+    elsewhere = (await liveClaude(cwd)).get(sessionId);
+    if (elsewhere && child && !active) { child.kill(); child = undefined; }
+    if (!child) await history();
+  }
+  await follow();
   // A plan is for one conversation, so it is never the way the next one starts.
   let chosen = await remembered('claude', cwd, claudePermissions.map(option => option.value).filter(value => value !== 'plan'));
   let state: ClaudeState | undefined;
@@ -112,13 +126,16 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
   const source: SharedSource = {
     info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'claude', sessionId },
     async capture() {
-      source.info.status = active ? 'working' : 'ready';
+      await follow();
+      const working = active || elsewhere?.status === 'working';
+      source.info.status = working ? 'working' : 'ready';
+      source.info.openIn = elsewhere?.openIn;
       source.info.waiting = waiting();
-      if (state) source.info.settings = claudeSettings(state);
+      source.info.settings = state && !elsewhere ? claudeSettings(state) : undefined;
       // Until something is asked, the project's name is the only thing to call it.
       title ||= entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
       if (title) source.info.name = sourceName('Claude Code · ' + title);
-      const text = ['Claude Code', 'Session ' + sessionId, active ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
+      const text = ['Claude Code', 'Session ' + sessionId, elsewhere ? (working ? 'Working in ' : 'Open in ') + elsewhere.openIn : working ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
         ...[...approvals].map(([id, p]) => asking(p) ? 'Question ' + id + '\n' + JSON.stringify(p.input.questions) + '\nReply /answer ' + id + ' {"question":["answer"]}'
           : 'Approval ' + id + '\n' + p.tool_name + '\n' + JSON.stringify(p.input) + '\n/approve ' + id + ' or /decline ' + id),
         'Commands /new · /stop'].filter(Boolean).join('\n\n').slice(-65_536);
@@ -135,7 +152,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       const text = message.text?.trim();
       if (!text) return;
       if (text === '/stop') { child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return; }
-      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); seen = elsewhere = undefined; source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
       const setting = settingCommand(text);
       if (setting) { await change(setting.id, setting.value); return; }
       const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
@@ -158,10 +175,13 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
           '--permission-prompt-tool', 'stdio', ...claudeFlags(chosen), ...(exists ? ['--resume', sessionId] : ['--session-id', sessionId])], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
         const current = child, currentControls = controls = claudeControls(current);
         current.stdin.on('error', () => {});
+        ownClaude.add(current.pid);
         current.on('error', error => { failure = error.message; active = false; child = undefined; });
         current.stderr.on('data', chunk => { failure = (failure + String(chunk)).slice(-1500); });
-        current.on('close', () => { currentControls.end(); if (child === current) { active = false; child = undefined; } });
+        current.on('close', () => { ownClaude.remove(current.pid); currentControls.end(); if (child === current) { active = false; child = undefined; } });
         createInterface({ input: current.stdout }).on('line', line => {
+          // It was stopped, so what it still had to say no longer counts.
+          if (child !== current) return;
           try {
             const event = JSON.parse(line);
             currentControls.receive(event);
