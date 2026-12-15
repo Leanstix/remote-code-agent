@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { open, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -8,6 +8,7 @@ import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
 import { claudeControls, claudeFlags, claudePermissions, claudeSettings, readApplied, readClaude, type ClaudeState } from './claude-settings.js';
 import { remember, remembered, settingCommand, type Chosen, type SettingId } from './settings.js';
+import { contentText, projectDirectory, readTranscript, transcriptPath, transcriptStamp, transcriptTitle } from './claude-transcript.js';
 import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
 
 export async function claudeExecutable() {
@@ -16,12 +17,6 @@ export async function claudeExecutable() {
   const installed = (await readdir(extensions).catch(() => [])).filter(name => name.startsWith('anthropic.claude-code-')).sort().reverse();
   if (installed[0]) return join(extensions, installed[0], 'resources/native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude');
   return 'claude';
-}
-const projectDirectory = (cwd: string) => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-function contentText(content: any): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.map(part => part.type === 'text' ? part.text : part.type === 'tool_use' ? 'Tool ' + part.name + '\n' + JSON.stringify(part.input) : part.type === 'tool_result' ? contentText(part.content) : '').filter(Boolean).join('\n');
 }
 // A transcript line can hold several things: words, tool calls, and the results of earlier calls.
 function entriesFrom(type: string, content: any): Entry[] {
@@ -35,29 +30,16 @@ function entriesFrom(type: string, content: any): Entry[] {
     return [];
   });
 }
-async function readTranscript(path: string) {
-  const file = await open(path, 'r').catch(() => undefined);
-  if (!file) return '';
-  try {
-    const size = (await file.stat()).size;
-    const offset = Math.max(0, size - 2_000_000);
-    const buffer = Buffer.alloc(Math.min(size, 2_000_000));
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
-    const text = buffer.subarray(0, bytesRead).toString('utf8');
-    return offset ? text.slice(text.indexOf('\n') + 1) : text;
-  } finally { await file.close(); }
-}
+const titles = new Map<string, { stamp: string; title: string }>();
 export async function listClaudeSessions(cwd = process.cwd()) {
-  const directory = projectDirectory(cwd);
-  const files = (await readdir(directory).catch(() => [])).filter(name => /^[a-f0-9-]+\.jsonl$/.test(name));
+  const files = (await readdir(projectDirectory(cwd)).catch(() => [])).filter(name => /^[a-f0-9-]+\.jsonl$/.test(name));
   const sessions = [];
   for (const file of files) {
-    const entries = (await readTranscript(join(directory, file))).split('\n');
-    let title = '';
-    for (const line of entries) {
-      try { const entry = JSON.parse(line); if (entry.type === 'user' && !entry.isMeta) { title = contentText(entry.message?.content).slice(0, 100); if (title) break; } } catch {}
-    }
-    sessions.push({ id: file.slice(0, -6), name: title || 'Claude Code conversation', cwd });
+    const id = file.slice(0, -6), path = transcriptPath(cwd, id), found = await transcriptStamp(path);
+    if (!found) continue;
+    let known = titles.get(path);
+    if (known?.stamp !== found.stamp) titles.set(path, known = { stamp: found.stamp, title: await transcriptTitle(path) });
+    sessions.push({ id, name: known.title || 'Claude Code conversation', cwd });
   }
   return sessions;
 }
@@ -83,7 +65,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     return approval(id, step.ask, [step.detail, request.input?.description].filter(Boolean).join('\n'));
   }));
   async function history() {
-    const text = await readTranscript(join(projectDirectory(cwd), sessionId + '.jsonl'));
+    const path = transcriptPath(cwd, sessionId), text = await readTranscript(path);
     const sections: string[] = [];
     entries = [];
     for (const line of text.split('\n')) {
@@ -97,7 +79,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       } catch {}
     }
     output = sections.join('\n\n').slice(-60_000);
-    title = entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
+    title = await transcriptTitle(path);
     entries = recent(entries);
   }
   await history();
