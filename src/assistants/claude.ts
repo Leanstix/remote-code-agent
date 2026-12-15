@@ -123,6 +123,10 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     chosen = next;
     if (changes.permissions !== 'plan') await remember('claude', cwd, changes);
   }
+  function stop() {
+    if (!child && elsewhere) throw new Error(`This runs in ${elsewhere.openIn}. Stop it there.`);
+    child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
+  }
   const source: SharedSource = {
     info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'claude', sessionId },
     async capture() {
@@ -146,16 +150,21 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     },
     async input(message) {
       if (message.type === 'key' && (message.key === 'C-c' || message.key === 'Escape')) {
-        child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return;
+        stop(); return;
       }
       if (message.type !== 'input' || !message.enter) throw new Error('Use Send to submit a complete follow-up.');
       const text = message.text?.trim();
       if (!text) return;
-      if (text === '/stop') { child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return; }
+      if (text === '/stop') { stop(); return; }
       if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); seen = elsewhere = undefined; source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
+      // Two of them writing to one conversation would work against each other, and VS Code would not see the reply.
+      if (!decision) {
+        elsewhere = (await liveClaude(cwd)).get(sessionId);
+        if (elsewhere) throw new Error(`This conversation is open in ${elsewhere.openIn}. Close it there to reply from here.`);
+      }
       const setting = settingCommand(text);
       if (setting) { await change(setting.id, setting.value); return; }
-      const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
       if (decision) {
         const request = approvals.get(decision[2]);
         if (!request || !child) throw new Error('That request is no longer pending.');
