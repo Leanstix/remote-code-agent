@@ -8,9 +8,11 @@ export type LiveClaude = { sessionId: string; status: 'working' | 'ready'; openI
 const own = new Set<number>();
 export const ownClaude = { add: (pid?: number) => { if (pid) own.add(pid); }, remove: (pid?: number) => { if (pid) own.delete(pid); } };
 
+function exists(pid: number) {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+}
 // A number is used again after its process ends, so a leftover record could point at anything. Linux says when a process started.
-async function running(pid: number, started: unknown) {
-  try { process.kill(pid, 0); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EPERM') return false; }
+async function same(pid: number, started: unknown) {
   if (process.platform !== 'linux' || typeof started !== 'string') return true;
   const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
   return !stat || stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] === started;
@@ -22,10 +24,11 @@ export async function liveClaude(cwd: string) {
   const directory = join(claudeDirectory(), 'sessions'), live = new Map<string, LiveClaude>();
   for (const name of await readdir(directory).catch(() => [])) {
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
-    if (!pid || own.has(pid)) continue;
+    // Closed ones leave their records behind, often hundreds, so those are passed over without reading them.
+    if (!pid || own.has(pid) || !exists(pid)) continue;
     try {
       const record = JSON.parse(await readFile(join(directory, name), 'utf8'));
-      if (record.cwd !== cwd || typeof record.sessionId !== 'string' || !await running(pid, record.procStart)) continue;
+      if (record.cwd !== cwd || typeof record.sessionId !== 'string' || !await same(pid, record.procStart)) continue;
       const status = record.status === 'busy' ? 'working' : 'ready';
       if (live.get(record.sessionId)?.status === 'working') continue;
       live.set(record.sessionId, { sessionId: record.sessionId, status, openIn: record.entrypoint === 'claude-vscode' ? 'VS Code' : record.entrypoint === 'cli' ? 'a terminal' : 'another app' });
