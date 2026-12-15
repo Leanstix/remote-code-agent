@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import { latestFirst, type SavedSession } from './sessions.js';
 import { codexSource, listCodexSessions } from './codex.js';
 import { claudeSource, listClaudeSessions } from './claude.js';
 import { connectCodexSession } from './ide-servers.js';
@@ -7,11 +8,11 @@ import { shareSources } from '../share.js';
 import { sourceName, type SharedSource, type SourceCollection } from '../source.js';
 
 type Provider = 'codex' | 'claude';
-type Session = { provider: Provider; id: string; name: string };
+type Session = { provider: Provider } & SavedSession;
 const defaults = {
   async list(provider: Provider, cwd: string): Promise<Session[]> {
-    const sessions = provider === 'codex' ? await listCodexSessions(cwd) : await listClaudeSessions(cwd);
-    return sessions.slice(0, 100).map((session: any) => ({ provider, id: session.id, name: (session.name || 'Conversation').slice(0, 160) }));
+    const sessions: SavedSession[] = provider === 'codex' ? await listCodexSessions(cwd) : await listClaudeSessions(cwd);
+    return sessions.slice(0, 100).map(({ id, name, updated, status, openIn }) => ({ provider, id, name: (name || 'Conversation').slice(0, 160), updated, status, openIn }));
   },
   async open(provider: Provider, id: string, cwd: string): Promise<SharedSource> {
     if (provider === 'claude') return claudeSource(id, cwd);
@@ -37,13 +38,14 @@ export function aiWorkspace(cwd: string, providers = defaults): SourceCollection
       try { return await providers.list(provider, cwd); }
       catch (error) { errors.push(provider + ': ' + (error as Error).message); return []; }
     }));
-    sessions = lists.flat().filter(session => /^[a-zA-Z0-9_-]{1,100}$/.test(session.id));
+    sessions = lists.flat().filter(session => /^[a-zA-Z0-9_-]{1,100}$/.test(session.id)).sort(latestFirst);
   }
   const manager: SharedSource = {
     info: { id, name: sourceName('AI workspace · ' + basename(cwd)), kind: 'chat', interactive: true, aiWorkspace: true },
     async capture() {
       await refresh();
-      const catalog = [...sessions];
+      // When each was used only decides the order. Sending it would repeat the whole list at every word an assistant writes.
+      const catalog = sessions.map(({ updated, ...session }) => session);
       for (const child of children.values()) {
         if (child.info.provider && child.info.sessionId && !catalog.some(session => session.provider === child.info.provider && session.id === child.info.sessionId)) {
           catalog.push({ provider: child.info.provider, id: child.info.sessionId, name: child.info.name });
