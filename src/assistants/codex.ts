@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { connectCodexSession } from './ide-servers.js';
-import { CodexConnection } from './rpc.js';
+import { connectCodex, connectCodexSession } from './ide-servers.js';
+import type { CodexConnection } from './rpc.js';
+import { latestFirst, type SavedSession } from './sessions.js';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource, type SourceInfo } from '../source.js';
 import { codexOverrides, codexPermissions, codexSettings, type CodexState } from './codex-settings.js';
@@ -8,10 +9,12 @@ import { remember, remembered, settingCommand, type Chosen } from './settings.js
 import { answersTo, approval, listed, question, recent, type Asked, type Entry } from './conversation.js';
 
 export async function listCodexSessions(cwd?: string) {
-  const rpc = await new CodexConnection().open();
+  const rpc = await connectCodex();
   try {
     const result = await rpc.call('thread/list', { limit: 100, sourceKinds: ['vscode', 'cli', 'appServer'], ...(cwd ? { cwd } : {}) });
-    return result.data.map((thread: any) => ({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: thread.cwd, status: thread.status?.type }));
+    const sessions: (SavedSession & { cwd: string })[] = result.data.map((thread: any) => ({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: thread.cwd,
+      ...(typeof thread.updatedAt === 'number' ? { updated: thread.updatedAt * 1000 } : {}), ...(thread.status?.type === 'active' ? { status: 'working' } : {}) }));
+    return sessions.sort(latestFirst);
   } finally { rpc.close(); }
 }
 
