@@ -24,8 +24,7 @@
     "@types/ws": "^8.18.2",
     "playwright": "^1.66.0",
     "tsx": "^4.20.0",
-    "typescript": "^5.9.0",
-    "ws": "^8.23.2"
+    "typescript": "^5.9.0"
   },
   "files": [
     "dist",
@@ -44,6 +43,7 @@
     "electron": "^45.7.0",
     "extract-zip": "^2.0.1",
     "jpeg-js": "^0.4.4",
-    "koffi": "^3.5.0"
+    "koffi": "^3.5.0",
+    "ws": "^8.23.2"
   }
 }
