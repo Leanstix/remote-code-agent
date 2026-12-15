@@ -8,6 +8,20 @@ The TypeScript CLI uses Electron for window discovery and macOS/X11 capture, a n
 
 The TypeScript agent pairs through an account-approved code and shares an explicitly selected application window or existing tmux pane. Application images and terminal screens update approximately once per second. Remote input is opt-in. The underlying application keeps running when sharing stops.
 
+## Install from npm
+
+Requires Node.js 24 or newer. Once version 0.1.0 is published to npm, install the CLI with:
+
+```sh
+npm install -g @remote-code/agent
+remote-code --help
+remote-code pair --server https://YOUR_REMOTE_CODE_SERVER
+```
+
+Use the HTTPS address of your Remote Code backend for pairing. Sign in to the corresponding website or Android app, open **Computers**, and enter the code shown in the terminal. Installing the CLI does not host a server or create an account. The VS Code extension launches this same `remote-code` command and requires it on its extension host's PATH.
+
+Installation downloads a platform-specific Electron runtime for desktop capture. Windows, macOS, and Linux prerequisites and permissions are listed below. To update later, run `npm install -g @remote-code/agent@latest`.
+
 ## Install from source
 
 Requires Node.js 24 or newer. With nvm installed, `nvm install` and `nvm use` select Node 24 from this repository's `.nvmrc`. Installation downloads and verifies the platform-specific Electron desktop runtime, then extracts it in JavaScript to support older CPUs. You do not need tmux to use Remote Code. Only sharing a terminal that is already open needs it: AI conversations, AI workspaces, and app windows work without it. If package scripts are disabled or a previous desktop installation failed, run `npm run install:desktop` before using window capture. Cached Electron archives are reused and verified on retry.
@@ -177,7 +191,7 @@ Open a web or Android client with the same account, select the source, and send 
 
 Ctrl+C in the sharing agent stops sharing. Revoke the workstation from the website to remove access. On reconnect, the agent checks that the same terminal process still exists. Inputs with unknown delivery outcomes require checking the terminal before retrying.
 
-The terminal adapter attaches to tmux. Higher-frame-rate video remains planned. There is no published npm release yet.
+The terminal adapter attaches to tmux. Higher-frame-rate video remains planned. The npm package is `@remote-code/agent`; the executable it installs is `remote-code`.
 
 ## Operational tests
 
