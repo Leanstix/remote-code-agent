@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { configPath, loadConfig } from './config.js';
-import { setupCodexIde } from './assistants/setup-ide.js';
+import { setupClaudeIde, setupCodexIde } from './assistants/setup-ide.js';
 import { shareAIWorkspace } from './assistants/workspace.js';
 import { listCodexSessions, shareCodex } from './assistants/codex.js';
 import { listClaudeSessions, shareClaude } from './assistants/claude.js';
@@ -27,6 +27,11 @@ try {
   else if (positionals[0] === 'codex-bridge' && values.executable) {
     const executable = await setupCodexIde(values.executable);
     console.log(values.json ? JSON.stringify({ executable }) : executable);
+  }
+  else if (positionals[0] === 'claude-bridge') {
+    const executable = await setupClaudeIde();
+    if (values.json) console.log(JSON.stringify({ executable }));
+    else console.log(`To reply to Claude Code conversations that are open in VS Code, set claudeCode.claudeProcessWrapper in VS Code to\n${executable}\nand reload the VS Code window once.`);
   }
   else if (positionals[0] === 'share' && values['ai-workspace']) await shareAIWorkspace(resolve(values.cwd ?? process.cwd()));
   else if (positionals[0] === 'setup') {
@@ -68,6 +73,7 @@ try {
     console.log('remote-code online   (shows this computer as online without sharing anything)');
     console.log('remote-code setup   (GNOME on Wayland: lets shared windows come to the front)');
     console.log('remote-code sessions --provider codex [--json]');
+    console.log('remote-code claude-bridge   (lets you reply to Claude Code conversations that are open in VS Code)');
     console.log('remote-code share --ai-workspace [--cwd /path/to/project]');
     console.log('remote-code share --provider codex --thread <session-id|new>');
     console.log('remote-code share --provider claude --thread <session-id|new>');
