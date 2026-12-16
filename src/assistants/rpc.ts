@@ -37,7 +37,7 @@ export class CodexConnection {
       const cleanup = () => { this.socket.off('open', opened); this.socket.off('error', failed); };
       this.socket.once('open', opened); this.socket.once('error', failed);
     });
-    await this.call('initialize', { clientInfo: { name: 'remote_code', title: 'Remote Code', version: '0.2.0' }, capabilities: { experimentalApi: true } });
+    await this.call('initialize', { clientInfo: { name: 'remote_code', title: 'Remote Code', version: '0.3.0' }, capabilities: { experimentalApi: true } });
     this.socket.send(JSON.stringify({ method: 'initialized' }));
     return this;
   }
