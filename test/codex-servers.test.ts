@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import { connectCodexSession } from '../src/assistants/ide-servers.js';
 import { listCodexSessions } from '../src/assistants/codex.js';
 
 async function home(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'rc-codex-')), before = { CODEX_HOME: process.env.CODEX_HOME, REMOTE_CODE_CODEX_URL: process.env.REMOTE_CODE_CODEX_URL };
+  // The temporary folder of macOS is so long that a socket in here would go over the limit for its path.
+  const root = await mkdtemp('/tmp/rc-codex-'), before = { CODEX_HOME: process.env.CODEX_HOME, REMOTE_CODE_CODEX_URL: process.env.REMOTE_CODE_CODEX_URL };
   process.env.CODEX_HOME = root; delete process.env.REMOTE_CODE_CODEX_URL;
   const closing: (() => void)[] = [];
   t.after(async () => {
