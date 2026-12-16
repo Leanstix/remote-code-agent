@@ -142,7 +142,15 @@ Run **Remote Code: Share AI Workspace** once for a project in VS Code, or run `r
 
 Conversations that are open on the computer come first in the list, marked with where they are open and whether the assistant is working. The rest follow with the newest first, under the names Claude Code and Codex give them.
 
-A Claude Code conversation that is open in VS Code, or in a terminal, can be opened and watched from the apps while the work goes on there. Replying to it, stopping it and answering its questions stay in VS Code for as long as it is open there, because a second Claude Code on the same conversation would work against the first. Close it in VS Code and the apps can continue it. If you open a conversation in VS Code that the apps were using, the apps finish the response in progress and then only watch. This relies on the records running Claude Code processes keep in `~/.claude/sessions`. Versions that keep none are not recognised as open.
+A Claude Code conversation that is open in VS Code, or in a terminal, can be opened and watched from the apps while the work goes on there. A second Claude Code on the same conversation would work against the first, so one is never started while it is open. If you open a conversation in VS Code that the apps were using, the apps finish the response in progress first. This relies on the records running Claude Code processes keep in `~/.claude/sessions`. Versions that keep none are not recognised as open.
+
+To also reply to conversations that are open in VS Code, on Linux or macOS, run this once:
+
+```sh
+remote-code claude-bridge
+```
+
+Set `claudeCode.claudeProcessWrapper` in VS Code to the path it prints and reload the VS Code window once. VS Code then starts Claude Code through a small local wrapper, and the apps send messages, stop the work and answer questions in that same Claude Code. What you send from a phone shows in VS Code, and a question answered in one place goes away in the other. The model, permissions and reasoning of such a conversation are changed in VS Code. The wrapper's local socket and record are private to your user account. If this agent is moved or removed, the wrapper starts Claude Code directly. The Claude Code extension leaves out a few extras while a wrapper is set, such as letting Claude read the output of VS Code's terminals. Remove the setting to restore the default. Conversations open in a terminal can only be watched.
 
 The shared project fixes the working directory. Remote clients cannot choose arbitrary directories or executable paths. Up to 12 conversations can be open per workspace; provider processes start only when needed. The workstation must remain online. Individual conversation sharing is also available from a shell:
 
