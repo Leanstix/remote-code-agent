@@ -1,8 +1,11 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { claudeBridgeSocket } from './claude-link.js';
 import { claudeDirectory } from './claude-transcript.js';
 
-export type LiveClaude = { sessionId: string; status: 'working' | 'ready'; openIn: string };
+// With a socket, VS Code started it through our wrapper and it takes replies from here.
+export type LiveClaude = { sessionId: string; status: 'working' | 'ready'; openIn: string; socket?: string };
 
 // The Claude Code processes this agent started. They are its own conversations, not someone else's.
 const own = new Set<number>();
@@ -18,6 +21,12 @@ async function same(pid: number, started: unknown) {
   return !stat || stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19] === started;
 }
 
+// Read while Claude Code is writing it, a record is cut short. Taking that for a closed conversation would start a second Claude Code.
+async function readRecord(path: string) {
+  try { return JSON.parse(await readFile(path, 'utf8')); }
+  catch { await setTimeout(20); return JSON.parse(await readFile(path, 'utf8')); }
+}
+
 // Every running Claude Code records which conversation it has open and whether it is busy.
 // Versions that do not are simply not seen here.
 export async function liveClaude(cwd: string) {
@@ -27,11 +36,12 @@ export async function liveClaude(cwd: string) {
     // Closed ones leave their records behind, often hundreds, so those are passed over without reading them.
     if (!pid || own.has(pid) || !exists(pid)) continue;
     try {
-      const record = JSON.parse(await readFile(join(directory, name), 'utf8'));
+      const record = await readRecord(join(directory, name));
       if (record.cwd !== cwd || typeof record.sessionId !== 'string' || !await same(pid, record.procStart)) continue;
       const status = record.status === 'busy' ? 'working' : 'ready';
       if (live.get(record.sessionId)?.status === 'working') continue;
-      live.set(record.sessionId, { sessionId: record.sessionId, status, openIn: record.entrypoint === 'claude-vscode' ? 'VS Code' : record.entrypoint === 'cli' ? 'a terminal' : 'another app' });
+      const socket = await claudeBridgeSocket(pid);
+      live.set(record.sessionId, { sessionId: record.sessionId, status, openIn: record.entrypoint === 'claude-vscode' ? 'VS Code' : record.entrypoint === 'cli' ? 'a terminal' : 'another app', ...(socket ? { socket } : {}) });
     } catch {}
   }
   return live;
