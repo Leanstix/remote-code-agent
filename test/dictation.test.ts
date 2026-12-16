@@ -30,12 +30,14 @@ test('DICTATION silence is recognised, and long recordings are parted in a pause
 });
 
 // A model made of two small files on a local server, and an engine that answers with what it was given.
-async function setup(t: TestContext, options: { corrupt?: boolean; hold?: boolean } = {}) {
+async function setup(t: TestContext, options: { corrupt?: boolean; hold?: boolean; broken?: number; gone?: boolean } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'rc-dictation-')), contents = { 'a.txt': Buffer.alloc(50_000, 1), 'b.onnx': Buffer.alloc(150_000, 2) };
   const asked: string[] = []; let release = () => {};
   const server = createServer(async (request, response) => {
     const name = request.url!.slice(1) as keyof typeof contents, from = Number(/bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
     asked.push(name + '@' + from);
+    if (options.gone) { response.writeHead(404).end(); return; }
+    if (options.broken && asked.length <= options.broken) { if (asked.length % 2) request.socket.destroy(); else { response.writeHead(from ? 206 : 200, { 'content-length': contents[name].length - from }); response.write(contents[name].subarray(from, from + 10_000), () => void setTimeout(50).then(() => request.socket.destroy())); } return; }
     const body = options.corrupt ? Buffer.alloc(contents[name].length) : contents[name];
     response.writeHead(from ? 206 : 200); response.write(body.subarray(from, from + 1000));
     if (options.hold) await new Promise<void>(resolve => { release = resolve; });
@@ -47,7 +49,7 @@ async function setup(t: TestContext, options: { corrupt?: boolean; hold?: boolea
     if (p.language === 'xx') process.exit(1); if (p.last) process.send({ id: p.id, text: p.language + ' ' + parts[p.id].join('+') }); });`);
   const files = Object.entries(contents).map(([name, body]) => ({ name, size: body.length, sha256: createHash('sha256').update(body).digest('hex') }));
   const open: Dictation[] = [], model = join(directory, 'model');
-  const create = (more = {}) => { const made = localDictation({ files, from: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, directory: model, available: true, worker, ...more }); open.push(made); return made; };
+  const create = (more = {}) => { const made = localDictation({ files, from: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, directory: model, available: true, worker, pause: 1, ...more }); open.push(made); return made; };
   t.after(async () => { release(); for (const item of open) item.close(); server.closeAllConnections(); server.close(); await setTimeout(50); await rm(directory, { recursive: true, force: true }); });
   return { create, asked, model, contents, release: () => release(), server };
 }
@@ -63,6 +65,13 @@ test('DICTATION is set up once, shows how far it is, and is there the next time'
   assert.deepEqual(f.asked, ['a.txt@0', 'b.onnx@0'], 'a second request joins the first');
   assert.deepEqual((await readdir(f.model)).sort(), ['a.txt', 'b.onnx']);
   const next = f.create(); await until(() => next.progress() === 100); await next.prepare(); assert.equal(f.asked.length, 2);
+});
+
+test('DICTATION a download goes on by itself when the connection breaks, and gives up when nothing comes', async t => {
+  const f = await setup(t, { broken: 4 }), dictation = f.create(); await dictation.prepare(); await until(() => dictation.progress() === 100);
+  assert.deepEqual(f.asked, ['a.txt@0', 'a.txt@0', 'a.txt@10000', 'a.txt@10000', 'a.txt@20000', 'b.onnx@0']); assert.ok((await readFile(join(f.model, 'a.txt'))).equals(f.contents['a.txt']));
+  const gone = await setup(t, { gone: true }); await assert.rejects(gone.create().prepare(), /could not download/); assert.equal(gone.asked.length, 1, 'a refusal is final');
+  const offline = f.create({ directory: join(f.model, 'other'), from: 'http://127.0.0.1:1/' }); await assert.rejects(offline.prepare(), /could not download/);
 });
 
 test('DICTATION an interrupted download goes on where it stopped', async t => {

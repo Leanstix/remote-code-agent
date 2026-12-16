@@ -34,7 +34,7 @@ function engineHere() {
 }
 
 export function localDictation({ files = whisper, from = origin, directory = modelDirectory(), available = engineHere(),
-  worker = fileURLToPath(new URL('./worker' + extname(import.meta.url), import.meta.url)), idle = 60_000 } = {}): Dictation {
+  worker = fileURLToPath(new URL('./worker' + extname(import.meta.url), import.meta.url)), idle = 60_000, pause = 1000 } = {}): Dictation {
   let here = 0, preparing: Promise<void> | undefined, child: ChildProcess | undefined;
   const stop = new AbortController(), lengths = new Map<string, number>();
   // Recordings whose beginning was lost with the process that had it. Their rest alone would be a wrong message.
@@ -69,7 +69,7 @@ export function localDictation({ files = whisper, from = origin, directory = mod
       if (!preparing) {
         const watch = setInterval(() => void look(), 1000);
         console.log('Downloading what dictation needs, about 160 MB. This happens once.');
-        preparing = downloadModel(files, from, () => begun(), stop.signal, directory)
+        preparing = downloadModel(files, from, () => begun(), stop.signal, directory, pause)
           .then(() => console.log('Dictation is ready.'))
           .catch(error => { if (!stop.signal.aborted) console.error('Dictation could not be set up. ' + error.message); throw new Error('Your computer could not download what dictation needs. Check its connection and try again.'); })
           .finally(async () => { clearInterval(watch); preparing = undefined; await look(); });
