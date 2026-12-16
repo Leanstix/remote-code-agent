@@ -9,6 +9,7 @@ import { sourceName, type SharedSource } from '../source.js';
 import { claudeControls, claudeFlags, claudePermissions, claudeSettings, readApplied, readClaude, type ClaudeState } from './claude-settings.js';
 import { latestFirst } from './sessions.js';
 import { remember, remembered, settingCommand, type Chosen, type SettingId } from './settings.js';
+import { ClaudeLink } from './claude-link.js';
 import { liveClaude, ownClaude, type LiveClaude } from './claude-live.js';
 import { contentText, projectDirectory, readTranscript, transcriptPath, transcriptStamp, transcriptTitle } from './claude-transcript.js';
 import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
@@ -62,14 +63,20 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
   let title = '';
   const asking = (request: any) => request.tool_name === 'AskUserQuestion' && Array.isArray(request.input?.questions);
   const asked = (request: any): Asked[] => request.input.questions.map((item: any) => ({ id: item.question, question: item.question, options: item.options ?? [], many: !!item.multiSelect }));
-  const waiting = () => listed([...approvals].map(([id, request]) => {
+  // Set while another Claude Code on this computer, such as the one in VS Code, has this conversation open.
+  let elsewhere: LiveClaude | undefined;
+  // The way into that one, when VS Code started it through our wrapper.
+  let link: ClaudeLink | undefined;
+  const pending = () => !child && link ? link.waiting : approvals;
+  const waiting = () => listed([...pending()].map(([id, request]) => {
     if (asking(request)) return question(id, asked(request));
     const step = toolStep(request.tool_name, request.input);
     return approval(id, step.ask, [step.detail, request.input?.description].filter(Boolean).join('\n'));
   }));
-  // Set while another Claude Code on this computer, such as the one in VS Code, has this conversation open.
-  let elsewhere: LiveClaude | undefined;
+  const closed = new AbortController();
   let seen: string | undefined;
+  // Messages on their way to VS Code's Claude Code. It writes them down once it gets to them.
+  const sent = new Map<string, { text: string; at: number }>();
   async function history() {
     const reading = sessionId, path = transcriptPath(cwd, reading), found = await transcriptStamp(path);
     if (!found || found.stamp === seen) return;
@@ -82,6 +89,13 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     for (const line of text.split('\n')) {
       try {
         const entry = JSON.parse(line);
+        sent.delete(entry.uuid);
+        // A message Claude Code took in while it worked.
+        if (entry.type === 'attachment' && entry.attachment?.type === 'queued_command' && entry.attachment.commandMode === 'prompt') {
+          sent.delete(entry.attachment.source_uuid);
+          const value = contentText(entry.attachment.prompt);
+          if (value) { entries.push({ who: 'you', text: value }); sections.push('You\n' + value); }
+        }
         if (['user', 'assistant'].includes(entry.type) && !entry.isMeta) {
           const value = contentText(entry.message?.content);
           entries.push(...entriesFrom(entry.type, entry.message?.content));
@@ -94,16 +108,23 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     entries = recent(entries);
   }
   // Another Claude Code writes to the same transcript, so reading it again shows what happens there.
-  async function follow() {
+  // A reply and the next look at the screen can need this at the same moment. They share one.
+  let following: Promise<void> | undefined;
+  const follow = () => following ??= catchUp().finally(() => { following = undefined; });
+  async function catchUp() {
     elsewhere = (await liveClaude(cwd)).get(sessionId);
     if (elsewhere && child && !active) { child.kill(); child = undefined; }
+    if (link && (link.closed || link.path !== elsewhere?.socket)) { link.close(); link = undefined; sent.clear(); }
+    if (!link && elsewhere?.socket) link = await ClaudeLink.open(elsewhere.socket).catch(() => undefined);
+    if (closed.signal.aborted) link?.close();
     if (!child) await history();
+    // Commands for Claude Code itself are not always written down.
+    if (elsewhere?.status !== 'working') for (const [id, { at }] of sent) if (Date.now() - at > 10_000) sent.delete(id);
   }
   await follow();
   // A plan is for one conversation, so it is never the way the next one starts.
   let chosen = await remembered('claude', cwd, claudePermissions.map(option => option.value).filter(value => value !== 'plan'));
   let state: ClaudeState | undefined;
-  const closed = new AbortController();
   const look = async (wanted = chosen) => readClaude(await claudeExecutable(), cwd, wanted, closed.signal);
   // Until Claude Code has answered, and with versions that cannot, the apps simply offer no settings.
   void look().then(found => { state ??= found; }, () => {});
@@ -123,7 +144,8 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     chosen = next;
     if (changes.permissions !== 'plan') await remember('claude', cwd, changes);
   }
-  function stop() {
+  async function stop() {
+    if (!child && link) { await link.stop(); sent.clear(); return; }
     if (!child && elsewhere) throw new Error(`This runs in ${elsewhere.openIn}. Stop it there.`);
     child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
   }
@@ -133,48 +155,57 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       await follow();
       const working = active || elsewhere?.status === 'working';
       source.info.status = working ? 'working' : 'ready';
-      source.info.openIn = elsewhere?.openIn;
+      // The apps only let their user watch while this is set.
+      source.info.openIn = link && !child ? undefined : elsewhere?.openIn;
       source.info.waiting = waiting();
       source.info.settings = state && !elsewhere ? claudeSettings(state) : undefined;
       // Until something is asked, the project's name is the only thing to call it.
       title ||= entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
       if (title) source.info.name = sourceName('Claude Code · ' + title);
-      const text = ['Claude Code', 'Session ' + sessionId, elsewhere ? (working ? 'Working in ' : 'Open in ') + elsewhere.openIn : working ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
-        ...[...approvals].map(([id, p]) => asking(p) ? 'Question ' + id + '\n' + JSON.stringify(p.input.questions) + '\nReply /answer ' + id + ' {"question":["answer"]}'
+      const text = ['Claude Code', 'Session ' + sessionId, elsewhere ? (working ? 'Working in ' : 'Open in ') + elsewhere.openIn : working ? 'Working…' : 'Ready for a follow-up', output, ...[...sent.values()].map(({ text }) => 'You\n' + text), partial, failure,
+        ...[...pending()].map(([id, p]) => asking(p) ? 'Question ' + id + '\n' + JSON.stringify(p.input.questions) + '\nReply /answer ' + id + ' {"question":["answer"]}'
           : 'Approval ' + id + '\n' + p.tool_name + '\n' + JSON.stringify(p.input) + '\n/approve ' + id + ' or /decline ' + id),
         'Commands /new · /stop'].filter(Boolean).join('\n\n').slice(-65_536);
       if (text === previous) return;
       previous = text;
-      return { type: 'screen', sourceId, text, messages: recent([...entries, ...(partial ? [{ who: 'assistant' as const, text: partial }] : []),
+      return { type: 'screen', sourceId, text, messages: recent([...entries, ...[...sent.values()].map(({ text }) => ({ who: 'you' as const, text })), ...(partial ? [{ who: 'assistant' as const, text: partial }] : []),
         ...(failure ? [{ who: 'step' as const, text: 'Problem', detail: failure }] : [])]) };
     },
     async input(message) {
       if (message.type === 'key' && (message.key === 'C-c' || message.key === 'Escape')) {
-        stop(); return;
+        await stop(); return;
       }
       if (message.type !== 'input' || !message.enter) throw new Error('Use Send to submit a complete follow-up.');
       const text = message.text?.trim();
       if (!text) return;
-      if (text === '/stop') { stop(); return; }
-      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); seen = elsewhere = undefined; source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      if (text === '/stop') { await stop(); return; }
+      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); seen = elsewhere = undefined; link?.close(); link = undefined; sent.clear(); source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
       const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
-      // Two of them writing to one conversation would work against each other, and VS Code would not see the reply.
+      // Two of them writing to one conversation would work against each other, so the one in VS Code gets the reply.
       if (!decision) {
-        elsewhere = (await liveClaude(cwd)).get(sessionId);
+        await follow();
+        if (elsewhere && link && !child) {
+          if (settingCommand(text)) throw new Error(`Change that in ${elsewhere.openIn} while this conversation is open there.`);
+          const id = randomUUID();
+          sent.set(id, { text, at: Date.now() });
+          try { await link.send(text, id); } catch (error) { sent.delete(id); throw error; }
+          return;
+        }
         if (elsewhere) throw new Error(`This conversation is open in ${elsewhere.openIn}. Close it there to reply from here.`);
       }
       const setting = settingCommand(text);
       if (setting) { await change(setting.id, setting.value); return; }
       if (decision) {
-        const request = approvals.get(decision[2]);
-        if (!request || !child) throw new Error('That request is no longer pending.');
+        const request = pending().get(decision[2]);
+        if (!request || !child && !link) throw new Error('That request is no longer pending.');
         if (decision[1] === 'answer') {
           if (!asking(request)) throw new Error('This is an approval request.');
           const answers = Object.fromEntries(answersTo(asked(request), decision[3]).map(item => [item.id, item.answers.join(', ')]));
           request.input = { ...request.input, answers };
         }
-        child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: decision[2],
-          response: decision[1] !== 'decline' ? { behavior: 'allow', updatedInput: request.input } : { behavior: 'deny', message: 'Declined remotely' } } }) + '\n');
+        const response = decision[1] !== 'decline' ? { behavior: 'allow', updatedInput: request.input } : { behavior: 'deny', message: 'Declined remotely' };
+        if (!child) { await link!.decide(decision[2], response); return; }
+        child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: decision[2], response } }) + '\n');
         approvals.delete(decision[2]); return;
       }
       if (!child) {
@@ -221,7 +252,7 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       entries = recent([...entries, { who: 'you', text }]);
       child.stdin.write(JSON.stringify({ type: 'user', session_id: sessionId, message: { role: 'user', content: text }, parent_tool_use_id: null }) + '\n');
     },
-    async close() { closed.abort(); child?.stdin.end(); child?.kill(); },
+    async close() { closed.abort(); link?.close(); child?.stdin.end(); child?.kill(); },
   };
   return source;
 }
