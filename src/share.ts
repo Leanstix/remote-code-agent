@@ -1,5 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
+import { localDictation, type Dictation } from './dictation/dictation.js';
 import { loadConfig, serverUrl } from './config.js';
 import { capturePane, selectPane, sendInput, sendKey } from './tmux.js';
 import { sourceName, TemporaryCaptureError, type SharedSource, type SourceCollection, type SourceInput, type SourceMessage } from './source.js';
@@ -43,7 +44,7 @@ export async function stayOnline(options: Partial<ShareTiming> = {}) {
   await shareSources({ sources: () => [], async close() {} }, options);
 }
 
-export async function shareSources(collection: SourceCollection, options: Partial<ShareTiming> = {}) {
+export async function shareSources(collection: SourceCollection, options: Partial<ShareTiming> = {}, dictation: Dictation = localDictation()) {
   const timing = { ...defaultTiming, ...options };
   const config = await loadConfig();
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
@@ -75,7 +76,7 @@ export async function shareSources(collection: SourceCollection, options: Partia
       const writing = new Set<string>();
       let published = '';
       const publish = () => {
-        const sources = collection.sources().map(source => source.info);
+        const sources = collection.sources().map(({ info }) => info.kind === 'chat' && info.interactive && !info.aiWorkspace && dictation.progress() !== undefined ? { ...info, dictation: dictation.progress() } : info);
         const snapshot = JSON.stringify(sources);
         if (snapshot !== published) { send({ type: 'sources', sources }); published = snapshot; }
         for (const id of latest.keys()) if (!sources.some(source => source.id === id)) { latest.delete(id); unsent.delete(id); }
@@ -144,6 +145,16 @@ export async function shareSources(collection: SourceCollection, options: Partia
             // picture promptly, while staying below the relay's 100 updates per 10 seconds.
             timer = setInterval(update, collection.sources().some(source => source.info.kind === 'window') ? 150 : 1000);
             void update();
+          } else if (message.type === 'prepareDictation' || message.type === 'dictate') {
+            // Speaking a message never keeps the conversation itself busy.
+            try {
+              const source = collection.sources().find(source => source.info.id === message.sourceId);
+              if (!ready || stop.signal.aborted || source?.info.kind !== 'chat' || !source.info.interactive) throw new Error('This conversation does not take dictation.');
+              let text: string | undefined;
+              if (message.type === 'prepareDictation') { await dictation.prepare(); publish(); }
+              else text = await dictation.hear({ id: String(message.dictationId), audio: Buffer.from(String(message.audio), 'base64'), last: message.last === true, language: message.language });
+              send({ type: 'result', requestId: message.requestId, ok: true, ...(text === undefined ? {} : { text: text.slice(0, 8000) }) });
+            } catch (error) { send({ type: 'result', requestId: message.requestId, ok: false, error: String((error as Error).message ?? error).slice(0, 200) }); }
           } else if (['input', 'key', 'pointer', 'scroll', 'drag', 'keepUnlocked'].includes(message.type)) {
             const source = collection.sources().find(source => source.info.id === message.sourceId);
             if (!ready || stop.signal.aborted || !source?.info.interactive || writing.has(source.info.id)) {
@@ -191,6 +202,7 @@ export async function shareSources(collection: SourceCollection, options: Partia
       }
     }
   } finally {
+    dictation.close();
     try { await collection.close(); }
     finally {
       process.removeListener('SIGINT', shutdown);
