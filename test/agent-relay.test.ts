@@ -74,7 +74,7 @@ test('AGENT-RECONNECT reauthenticates and republishes media without replaying in
 
 test('AGENT-HANDSHAKE duplicate ready messages close the connection without leaking capture timers',async t=>{
  const timers:ReturnType<typeof setInterval>[]=[];const native=globalThis.setInterval;
- t.mock.method(globalThis,'setInterval',(callback:()=>void,delay?:number)=>{const timer=native(callback,delay);timers.push(timer);return timer;});
+ t.mock.method(globalThis,'setInterval',(callback:()=>void,delay?:number)=>{const timer=native(callback,delay);if(delay!==2000)timers.push(timer);return timer;}); // Every 2 seconds it looks at its own addresses.
  const f=await fixture();try{
   const p=await f.ready();f.send(p,{type:'ready'});
   await Promise.race([p.closed,setTimeout(1500).then(()=>{throw new Error('Duplicate handshake was accepted');})]);
