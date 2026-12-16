@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fromMulaw, longest, quietest, rate, silent } from './audio.js';
 
 // Runs apart from the agent: turning speech into text takes hundreds of megabytes and whole seconds of computing.
-export type Part = { id: string; audio: Uint8Array; last: boolean; language?: string };
+export type Part = { id: string; audio: Uint8Array; last: boolean; language?: string; part?: number };
 export type Heard = { id: string; text: string };
 
 const languages = new Set('en zh de es ru ko fr ja pt tr pl ca nl ar sv it id hi fi vi he uk el ms cs ro da hu ta no th ur hr bg lt la mi ml cy sk te fa lv bn sr az sl kn et mk br eu is hy ne mn bs kk sq sw gl mr pa si km sn yo so af oc ka be tg sd gu am yi lo uz fo ht ps tk nn mt sa lb my bo tl mg as tt haw ln ha ba jw su'.split(' '));
@@ -30,7 +30,9 @@ function listen(samples: Float32Array, language: string): string {
 }
 
 const recordings = new Map<string, { samples: Float32Array; texts: string[] }>();
-let quiet = setTimeout(() => process.exit(), idle);
+// A recording may pause for a while when the network does. Its beginning is kept meanwhile.
+const rest = () => setTimeout(() => process.exit(), recordings.size ? Math.max(idle, 600_000) : idle);
+let quiet = rest();
 process.on('message', ({ id, audio, last, language = '' }: Part) => {
   clearTimeout(quiet);
   const recording = recordings.get(id) ?? { samples: new Float32Array(), texts: [] }, more = fromMulaw(audio);
@@ -49,6 +51,6 @@ process.on('message', ({ id, audio, last, language = '' }: Part) => {
     recordings.delete(id);
     process.send!({ id, text: recording.texts.filter(Boolean).join(' ') } satisfies Heard);
   } else recordings.set(id, recording);
-  quiet = setTimeout(() => process.exit(), idle);
+  quiet = rest();
 });
 process.on('disconnect', () => process.exit());

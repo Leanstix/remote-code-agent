@@ -101,6 +101,13 @@ test('DICTATION parts become one text, and a recording that lost its beginning i
   await dictation.hear(part('long', longestDictation)); await assert.rejects(dictation.hear(part('long', 1, true)), /at most 5 minutes/);
 });
 
+test('DICTATION parts that are sent again count once, and the text can be asked for again', async t => {
+  const f = await setup(t), dictation = f.create(); await dictation.prepare(); await until(() => dictation.progress() === 100);
+  const send = (number: number, length: number, last = false) => dictation.hear({ ...part('one', length, last), part: number });
+  await send(0, 5); await send(0, 5); await send(1, 6); await send(0, 5); assert.equal(await send(2, 7, true), 'en 5+6+7'); assert.equal(await send(2, 7, true), 'en 5+6+7');
+  await assert.rejects(dictation.hear({ ...part('two', 5), part: 1 }), /lost the beginning/);
+});
+
 test('DICTATION is offered for conversations only, and answered while the assistant is busy', async () => {
   const heard: any[] = []; let percent = 0, finish = () => {};
   const dictation: Dictation = { progress: () => percent, async prepare() { percent = 40; }, async hear(item) { heard.push(item); return item.last ? 'Fix the cart' : undefined; }, close() { heard.push('closed'); } };

@@ -39,6 +39,7 @@ export function localDictation({ files = whisper, from = origin, directory = mod
   const stop = new AbortController(), lengths = new Map<string, number>();
   // Recordings whose beginning was lost with the process that had it. Their rest alone would be a wrong message.
   const lost = new Set<string>();
+  const parts = new Map<string, { next: number; text?: Promise<string | undefined> }>();
   const waiting = new Map<string, { resolve(text: string): void; reject(error: Error): void }>();
   const look = async () => { here = await modelProgress(files, directory); };
   if (available) void look();
@@ -56,6 +57,17 @@ export function localDictation({ files = whisper, from = origin, directory = mod
     started.on('message', ({ id, text }: Heard) => { waiting.get(id)?.resolve(text); waiting.delete(id); });
     started.on('error', ended); started.on('exit', ended);
     return started;
+  }
+  async function take(part: Part) {
+    if (here !== 100) throw new Error('Dictation is not set up on this computer yet.');
+    if (lost.has(part.id)) { if (part.last) lost.delete(part.id); throw new Error('Your computer lost the beginning of this recording. Try again.'); }
+    const length = (lengths.get(part.id) ?? 0) + part.audio.length;
+    if (length > longestDictation) { lengths.delete(part.id); throw new Error('Dictate at most 5 minutes at a time.'); }
+    child ??= start();
+    const text = part.last ? new Promise<string>((resolve, reject) => waiting.set(part.id, { resolve, reject })) : undefined;
+    if (part.last) lengths.delete(part.id); else lengths.set(part.id, length);
+    child.send(part, error => { if (error) { waiting.get(part.id)?.reject(new Error('Your computer could not take the recording. Try again.')); waiting.delete(part.id); } });
+    return text;
   }
   return {
     progress: () => available ? here : undefined,
@@ -78,14 +90,15 @@ export function localDictation({ files = whisper, from = origin, directory = mod
       await Promise.race([running, preparing]);
     },
     async hear(part) {
-      if (here !== 100) throw new Error('Dictation is not set up on this computer yet.');
-      if (lost.has(part.id)) { if (part.last) lost.delete(part.id); throw new Error('Your computer lost the beginning of this recording. Try again.'); }
-      const length = (lengths.get(part.id) ?? 0) + part.audio.length;
-      if (length > longestDictation) { lengths.delete(part.id); throw new Error('Dictate at most 5 minutes at a time.'); }
-      child ??= start();
-      const text = part.last ? new Promise<string>((resolve, reject) => waiting.set(part.id, { resolve, reject })) : undefined;
-      if (part.last) lengths.delete(part.id); else lengths.set(part.id, length);
-      child.send(part, error => { if (error) { waiting.get(part.id)?.reject(new Error('Your computer could not take the recording. Try again.')); waiting.delete(part.id); } });
+      if (part.part === undefined) return take(part);
+      // Parts are sent again when nobody knows whether they arrived. Each counts once, and the text can be asked for again.
+      const known = parts.get(part.id) ?? { next: 0 };
+      if (part.part < known.next) return part.last ? known.text : undefined;
+      if (part.part > known.next) throw new Error('Your computer lost the beginning of this recording. Try again.');
+      known.next++; parts.delete(part.id); parts.set(part.id, known);
+      if (parts.size > 20) parts.delete(parts.keys().next().value!);
+      const text = take(part);
+      if (part.last) { known.text = text; text.catch(() => {}); }
       return text;
     },
     close() { stop.abort(); child?.kill(); },
