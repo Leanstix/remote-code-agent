@@ -54,3 +54,31 @@ test('an unavailable provider does not prevent starting the other provider',asyn
  assert.match(screen!.text as string,/codex: Offline/);assert.equal((screen!.sessions as any[])[0].provider,'claude');
  await collection.close();
 });
+
+test('a workspace lists what is open on the computer first, whichever assistant it is, and sends only changes', async () => {
+ let updated=1;
+ const collection=aiWorkspace('/project',{
+  async list(provider){return provider==='codex'?[{provider,id:'c1',name:'Yesterday',updated:5}]:[{provider,id:'a1',name:'In VS Code',updated:updated++,status:'working',openIn:'VS Code'},{provider,id:'a2',name:'Today',updated:9}];},
+  async open(){throw new Error('Unused');},
+ });
+ const [manager]=collection.sources(),screen=await manager.capture();
+ assert.deepEqual(screen!.sessions,[{provider:'claude',id:'a1',name:'In VS Code',status:'working',openIn:'VS Code'},{provider:'claude',id:'a2',name:'Today'},{provider:'codex',id:'c1',name:'Yesterday'}]);
+ await manager.input({type:'input',text:'/refresh',enter:true});
+ assert.equal(await manager.capture(),undefined);
+ await collection.close();
+});
+
+test('an assistant that is slow to list its conversations holds up neither the other one nor what is shared', async () => {
+ let finish=()=>{};
+ const collection=aiWorkspace('/project',{
+  async list(provider){if(provider==='codex')await new Promise<void>(resolve=>{finish=resolve;});return [{provider,id:provider+'-old',name:provider+' task'}];},
+  async open(provider,id){return {info:{id:'child',name:'Child',kind:'chat',interactive:true,provider,sessionId:id},async capture(){return undefined;},async input(){},async close(){}};},
+ });
+ const [manager]=collection.sources(),names=(screen:any)=>screen.sessions.map((session:any)=>session.name);
+ assert.deepEqual(names(await manager.capture()),['claude task']);
+ const before=performance.now();assert.equal(await manager.capture(),undefined);assert.ok(performance.now()-before<500);
+ assert.deepEqual(await manager.input({type:'input',text:'/open claude claude-old',enter:true}),{openedSourceId:'child'});
+ finish();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(names(await manager.capture()),['codex task','claude task']);
+ await collection.close();
+});

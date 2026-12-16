@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { latestFirst, type SavedSession } from './sessions.js';
 import { codexSource, listCodexSessions } from './codex.js';
 import { claudeSource, listClaudeSessions } from './claude.js';
 import { connectCodexSession } from './ide-servers.js';
@@ -7,11 +9,12 @@ import { shareSources } from '../share.js';
 import { sourceName, type SharedSource, type SourceCollection } from '../source.js';
 
 type Provider = 'codex' | 'claude';
-type Session = { provider: Provider; id: string; name: string };
+const everyProvider = ['codex', 'claude'] as const;
+type Session = { provider: Provider } & SavedSession;
 const defaults = {
   async list(provider: Provider, cwd: string): Promise<Session[]> {
-    const sessions = provider === 'codex' ? await listCodexSessions(cwd) : await listClaudeSessions(cwd);
-    return sessions.slice(0, 100).map((session: any) => ({ provider, id: session.id, name: (session.name || 'Conversation').slice(0, 160) }));
+    const sessions: SavedSession[] = provider === 'codex' ? await listCodexSessions(cwd) : await listClaudeSessions(cwd);
+    return sessions.slice(0, 100).map(({ id, name, updated, status, openIn }) => ({ provider, id, name: (name || 'Conversation').slice(0, 160), updated, status, openIn }));
   },
   async open(provider: Provider, id: string, cwd: string): Promise<SharedSource> {
     if (provider === 'claude') return claudeSource(id, cwd);
@@ -25,31 +28,34 @@ const defaults = {
 export function aiWorkspace(cwd: string, providers = defaults): SourceCollection {
   const id = randomUUID();
   const children = new Map<string, SharedSource>();
-  let sessions: Session[] = [];
+  const lists = new Map<Provider, Session[]>(), errors = new Map<Provider, string>();
+  const sessions = () => everyProvider.flatMap(provider => lists.get(provider) ?? []).sort(latestFirst);
   let updated = 0;
   let previous = '';
-  let errors: string[] = [];
+  let looking: Promise<void> | undefined;
   let closing = false;
-  async function refresh() {
-    if (Date.now() - updated < 15_000) return;
-    updated = Date.now(); errors = [];
-    const lists = await Promise.all((['codex', 'claude'] as const).map(async provider => {
-      try { return await providers.list(provider, cwd); }
-      catch (error) { errors.push(provider + ': ' + (error as Error).message); return []; }
-    }));
-    sessions = lists.flat().filter(session => /^[a-zA-Z0-9_-]{1,100}$/.test(session.id));
+  function refresh() {
+    if (looking || Date.now() - updated < 15_000) return looking;
+    looking = Promise.all(everyProvider.map(async provider => {
+      try { lists.set(provider, (await providers.list(provider, cwd)).filter(session => /^[a-zA-Z0-9_-]{1,100}$/.test(session.id))); errors.delete(provider); }
+      catch (error) { lists.delete(provider); errors.set(provider, provider + ': ' + (error as Error).message); }
+    })).then(() => { updated = Date.now(); looking = undefined; });
+    return looking;
   }
   const manager: SharedSource = {
     info: { id, name: sourceName('AI workspace · ' + basename(cwd)), kind: 'chat', interactive: true, aiWorkspace: true },
     async capture() {
-      await refresh();
-      const catalog = [...sessions];
+      const found = refresh();
+      // Codex can take many seconds to list its conversations. Everything else that is shared goes on meanwhile.
+      if (!lists.size && !errors.size) await Promise.race([found, setTimeout(1000, undefined, { ref: false })]);
+      // When each was used only decides the order. Sending it would repeat the whole list at every word an assistant writes.
+      const catalog = sessions().map(({ updated, ...session }) => session);
       for (const child of children.values()) {
         if (child.info.provider && child.info.sessionId && !catalog.some(session => session.provider === child.info.provider && session.id === child.info.sessionId)) {
           catalog.push({ provider: child.info.provider, id: child.info.sessionId, name: child.info.name });
         }
       }
-      const text = ['AI workspace · ' + basename(cwd), 'Start a new Claude Code or Codex session, or continue a conversation below.', ...errors].join('\n\n');
+      const text = ['AI workspace · ' + basename(cwd), 'Start a new Claude Code or Codex session, or continue a conversation below.', ...errors.values()].join('\n\n');
       const snapshot = JSON.stringify({ text, sessions: catalog });
       if (snapshot === previous) return;
       previous = snapshot;
@@ -72,8 +78,9 @@ export function aiWorkspace(cwd: string, providers = defaults): SourceCollection
       const existing = [...children.values()].find(source => source.info.provider === provider && source.info.sessionId === selected);
       if (existing) return { openedSourceId: existing.info.id };
       if (selected !== 'new') {
-        await refresh();
-        if (!sessions.some(session => session.provider === provider && session.id === selected)) throw new Error('That conversation is not in this shared project. Refresh the list.');
+        const known = () => sessions().some(session => session.provider === provider && session.id === selected);
+        if (!known()) await refresh();
+        if (!known()) throw new Error('That conversation is not in this shared project. Refresh the list.');
       }
       if (children.size >= 12) throw new Error('This workspace already has 12 open shares. Stop sharing an unused conversation first.');
       const source = await providers.open(provider, selected, cwd);

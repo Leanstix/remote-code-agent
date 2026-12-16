@@ -1,13 +1,16 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { open, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { shareSource } from '../share.js';
 import { sourceName, type SharedSource } from '../source.js';
 import { claudeControls, claudeFlags, claudePermissions, claudeSettings, readApplied, readClaude, type ClaudeState } from './claude-settings.js';
+import { latestFirst } from './sessions.js';
 import { remember, remembered, settingCommand, type Chosen, type SettingId } from './settings.js';
+import { liveClaude, ownClaude, type LiveClaude } from './claude-live.js';
+import { contentText, projectDirectory, readTranscript, transcriptPath, transcriptStamp, transcriptTitle } from './claude-transcript.js';
 import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
 
 export async function claudeExecutable() {
@@ -16,12 +19,6 @@ export async function claudeExecutable() {
   const installed = (await readdir(extensions).catch(() => [])).filter(name => name.startsWith('anthropic.claude-code-')).sort().reverse();
   if (installed[0]) return join(extensions, installed[0], 'resources/native-binary', process.platform === 'win32' ? 'claude.exe' : 'claude');
   return 'claude';
-}
-const projectDirectory = (cwd: string) => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
-function contentText(content: any): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.map(part => part.type === 'text' ? part.text : part.type === 'tool_use' ? 'Tool ' + part.name + '\n' + JSON.stringify(part.input) : part.type === 'tool_result' ? contentText(part.content) : '').filter(Boolean).join('\n');
 }
 // A transcript line can hold several things: words, tool calls, and the results of earlier calls.
 function entriesFrom(type: string, content: any): Entry[] {
@@ -35,31 +32,19 @@ function entriesFrom(type: string, content: any): Entry[] {
     return [];
   });
 }
-async function readTranscript(path: string) {
-  const file = await open(path, 'r').catch(() => undefined);
-  if (!file) return '';
-  try {
-    const size = (await file.stat()).size;
-    const offset = Math.max(0, size - 2_000_000);
-    const buffer = Buffer.alloc(Math.min(size, 2_000_000));
-    const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
-    const text = buffer.subarray(0, bytesRead).toString('utf8');
-    return offset ? text.slice(text.indexOf('\n') + 1) : text;
-  } finally { await file.close(); }
-}
+const titles = new Map<string, { stamp: string; title: string }>();
 export async function listClaudeSessions(cwd = process.cwd()) {
-  const directory = projectDirectory(cwd);
-  const files = (await readdir(directory).catch(() => [])).filter(name => /^[a-f0-9-]+\.jsonl$/.test(name));
-  const sessions = [];
+  const files = (await readdir(projectDirectory(cwd)).catch(() => [])).filter(name => /^[a-f0-9-]+\.jsonl$/.test(name));
+  const live = await liveClaude(cwd), sessions = [];
   for (const file of files) {
-    const entries = (await readTranscript(join(directory, file))).split('\n');
-    let title = '';
-    for (const line of entries) {
-      try { const entry = JSON.parse(line); if (entry.type === 'user' && !entry.isMeta) { title = contentText(entry.message?.content).slice(0, 100); if (title) break; } } catch {}
-    }
-    sessions.push({ id: file.slice(0, -6), name: title || 'Claude Code conversation', cwd });
+    const id = file.slice(0, -6), path = transcriptPath(cwd, id), found = await transcriptStamp(path);
+    if (!found) continue;
+    let known = titles.get(path);
+    if (known?.stamp !== found.stamp) titles.set(path, known = { stamp: found.stamp, title: await transcriptTitle(path) });
+    const open = live.get(id);
+    sessions.push({ id, name: known.title || 'Claude Code conversation', cwd, updated: found.updated, ...(open ? { status: open.status, openIn: open.openIn } : {}) });
   }
-  return sessions;
+  return sessions.sort(latestFirst);
 }
 export async function claudeSource(selected: string, cwd = process.cwd()): Promise<SharedSource> {
   if (selected !== 'new' && !/^[a-f0-9-]+$/.test(selected)) throw new Error('Choose a Claude session from remote-code sessions.');
@@ -82,10 +67,18 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     const step = toolStep(request.tool_name, request.input);
     return approval(id, step.ask, [step.detail, request.input?.description].filter(Boolean).join('\n'));
   }));
+  // Set while another Claude Code on this computer, such as the one in VS Code, has this conversation open.
+  let elsewhere: LiveClaude | undefined;
+  let seen: string | undefined;
   async function history() {
-    const text = await readTranscript(join(projectDirectory(cwd), sessionId + '.jsonl'));
+    const reading = sessionId, path = transcriptPath(cwd, reading), found = await transcriptStamp(path);
+    if (!found || found.stamp === seen) return;
+    const text = await readTranscript(path), named = await transcriptTitle(path);
+    // What our own Claude Code says arrives while it says it, so the file is not needed once that runs.
+    if (child || sessionId !== reading) return;
+    seen = found.stamp;
     const sections: string[] = [];
-    entries = [];
+    entries = []; partial = '';
     for (const line of text.split('\n')) {
       try {
         const entry = JSON.parse(line);
@@ -97,10 +90,16 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
       } catch {}
     }
     output = sections.join('\n\n').slice(-60_000);
-    title = entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
+    title = named || title;
     entries = recent(entries);
   }
-  await history();
+  // Another Claude Code writes to the same transcript, so reading it again shows what happens there.
+  async function follow() {
+    elsewhere = (await liveClaude(cwd)).get(sessionId);
+    if (elsewhere && child && !active) { child.kill(); child = undefined; }
+    if (!child) await history();
+  }
+  await follow();
   // A plan is for one conversation, so it is never the way the next one starts.
   let chosen = await remembered('claude', cwd, claudePermissions.map(option => option.value).filter(value => value !== 'plan'));
   let state: ClaudeState | undefined;
@@ -124,16 +123,23 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     chosen = next;
     if (changes.permissions !== 'plan') await remember('claude', cwd, changes);
   }
+  function stop() {
+    if (!child && elsewhere) throw new Error(`This runs in ${elsewhere.openIn}. Stop it there.`);
+    child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
+  }
   const source: SharedSource = {
     info: { id: sourceId, name: sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()), kind: 'chat', interactive: true, provider: 'claude', sessionId },
     async capture() {
-      source.info.status = active ? 'working' : 'ready';
+      await follow();
+      const working = active || elsewhere?.status === 'working';
+      source.info.status = working ? 'working' : 'ready';
+      source.info.openIn = elsewhere?.openIn;
       source.info.waiting = waiting();
-      if (state) source.info.settings = claudeSettings(state);
+      source.info.settings = state && !elsewhere ? claudeSettings(state) : undefined;
       // Until something is asked, the project's name is the only thing to call it.
       title ||= entries.find(entry => entry.who === 'you')?.text.trim().split('\n')[0].slice(0, 100) ?? '';
       if (title) source.info.name = sourceName('Claude Code · ' + title);
-      const text = ['Claude Code', 'Session ' + sessionId, active ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
+      const text = ['Claude Code', 'Session ' + sessionId, elsewhere ? (working ? 'Working in ' : 'Open in ') + elsewhere.openIn : working ? 'Working…' : 'Ready for a follow-up', output, partial, failure,
         ...[...approvals].map(([id, p]) => asking(p) ? 'Question ' + id + '\n' + JSON.stringify(p.input.questions) + '\nReply /answer ' + id + ' {"question":["answer"]}'
           : 'Approval ' + id + '\n' + p.tool_name + '\n' + JSON.stringify(p.input) + '\n/approve ' + id + ' or /decline ' + id),
         'Commands /new · /stop'].filter(Boolean).join('\n\n').slice(-65_536);
@@ -144,16 +150,21 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
     },
     async input(message) {
       if (message.type === 'key' && (message.key === 'C-c' || message.key === 'Escape')) {
-        child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return;
+        stop(); return;
       }
       if (message.type !== 'input' || !message.enter) throw new Error('Use Send to submit a complete follow-up.');
       const text = message.text?.trim();
       if (!text) return;
-      if (text === '/stop') { child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n'); return; }
-      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      if (text === '/stop') { stop(); return; }
+      if (text === '/new') { if (active) throw new Error('Stop the running response before starting a new session.'); child?.kill(); child = undefined; sessionId = randomUUID(); seen = elsewhere = undefined; source.info.sessionId = sessionId; output = partial = failure = ''; entries = []; title = ''; source.info.name = sourceName('Claude Code · ' + cwd.split(/[\\/]/).pop()); approvals.clear(); return; }
+      const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
+      // Two of them writing to one conversation would work against each other, and VS Code would not see the reply.
+      if (!decision) {
+        elsewhere = (await liveClaude(cwd)).get(sessionId);
+        if (elsewhere) throw new Error(`This conversation is open in ${elsewhere.openIn}. Close it there to reply from here.`);
+      }
       const setting = settingCommand(text);
       if (setting) { await change(setting.id, setting.value); return; }
-      const decision = /^\/(approve|decline|answer) (\S+)(?: ([\s\S]+))?$/.exec(text);
       if (decision) {
         const request = approvals.get(decision[2]);
         if (!request || !child) throw new Error('That request is no longer pending.');
@@ -173,10 +184,13 @@ export async function claudeSource(selected: string, cwd = process.cwd()): Promi
           '--permission-prompt-tool', 'stdio', ...claudeFlags(chosen), ...(exists ? ['--resume', sessionId] : ['--session-id', sessionId])], { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
         const current = child, currentControls = controls = claudeControls(current);
         current.stdin.on('error', () => {});
+        ownClaude.add(current.pid);
         current.on('error', error => { failure = error.message; active = false; child = undefined; });
         current.stderr.on('data', chunk => { failure = (failure + String(chunk)).slice(-1500); });
-        current.on('close', () => { currentControls.end(); if (child === current) { active = false; child = undefined; } });
+        current.on('close', () => { ownClaude.remove(current.pid); currentControls.end(); if (child === current) { active = false; child = undefined; } });
         createInterface({ input: current.stdout }).on('line', line => {
+          // It was stopped, so what it still had to say no longer counts.
+          if (child !== current) return;
           try {
             const event = JSON.parse(line);
             currentControls.receive(event);
