@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { configPath, loadConfig } from './config.js';
@@ -12,6 +13,8 @@ import { share, stayOnline } from './share.js';
 import { listWindows, shareWindow } from './windows.js';
 import { extensionId, setupGnome } from './gnome.js';
 
+// Node gives an address a quarter of a second to answer, which many weak networks need longer for.
+setDefaultAutoSelectFamilyAttemptTimeout(3000);
 try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
     server: { type: 'string' }, name: { type: 'string' }, help: { type: 'boolean' },

@@ -174,6 +174,18 @@ For conversations open in VS Code, **Share AI Workspace** configures `chatgpt.cl
 
 New or unloaded Codex conversations use the managed local app-server socket. While that is off, they go through the Codex running in VS Code. With neither, run `codex app-server daemon start`. `REMOTE_CODE_CODEX_URL` can select another local app-server transport. Claude Code uses its extension-bundled binary when installed, otherwise `claude` from PATH. `REMOTE_CODE_CLAUDE` can specify its executable.
 
+### Dictation
+
+In a shared AI conversation that you may reply to, the website and the Android app offer a microphone. What you say is sent to this computer, turned into text here by [Whisper](https://github.com/openai/whisper), and put in the message box for you to read and send. No speech service is involved, and neither the relay nor the agent keeps the recording.
+
+The first time, the app offers to download the model: about 160 MB, once, into `~/.remote-code/whisper-base`. An interrupted download goes on where it stopped. Turning speech into text runs in a separate process with low priority, which needs about 600 MB of memory and ends after a minute without use. One recording can last five minutes. `REMOTE_CODE_WHISPER` selects another folder for the model.
+
+The engine is the optional package `sherpa-onnx-node`. On computers it does not support, or when npm skipped it, the microphone is not shown and everything else works as usual.
+
+### Weak networks
+
+Sharing is made to survive bad connections on either side. The newest part of a conversation is sent first, then only what changes, compressed, and never more than the connection has taken in. A link may fall silent for about 45 seconds before it is given up, while a change of the computer's own network is noticed within two seconds. After a short drop the agent goes on where it was, and the apps keep the conversation open and say that the computer is reconnecting. This needs a relay of the same age; with older ones everything works as before.
+
 ## Share the AI panel
 
 Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Share App Window** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.

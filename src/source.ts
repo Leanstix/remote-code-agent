@@ -17,6 +17,8 @@ export type SourceInfo = {
   openIn?: string;
   waiting?: Waiting[];
   settings?: Setting[];
+  // Set where spoken messages can be turned into text: how much of what that needs is here, from 0 to 100.
+  dictation?: number;
 };
 
 // The relay rejects longer names, and assistants often put long task summaries in terminal titles.

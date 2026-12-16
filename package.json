@@ -66,5 +66,8 @@
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
+  },
+  "optionalDependencies": {
+    "sherpa-onnx-node": "^2.0.4"
   }
 }
