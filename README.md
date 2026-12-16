@@ -182,6 +182,10 @@ The first time, the app offers to download the model: about 160 MB, once, into `
 
 The engine is the optional package `sherpa-onnx-node`. On computers it does not support, or when npm skipped it, the microphone is not shown and everything else works as usual.
 
+### Weak networks
+
+Sharing is made to survive bad connections on either side. The newest part of a conversation is sent first, then only what changes, compressed, and never more than the connection has taken in. A link may fall silent for about 45 seconds before it is given up, while a change of the computer's own network is noticed within two seconds. After a short drop the agent goes on where it was, and the apps keep the conversation open and say that the computer is reconnecting. This needs a relay of the same age; with older ones everything works as before.
+
 ## Share the AI panel
 
 Run `remote-code share --window portal:window --interactive` on GNOME, or **Remote Code: Share App Window** in VS Code. Choose the VS Code window in the system picker and enable **Allow Remote Interaction**. A local preview opens. Drag a rectangle around the AI tabs, conversation, and input box, then press **Share selected panel**. Select the source labelled **AI panel** on the web or phone.
