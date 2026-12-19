@@ -10,8 +10,8 @@ import { claudeControls, claudeFlags, claudePermissions, claudeSettings, readApp
 import { latestFirst } from './sessions.js';
 import { remember, remembered, settingCommand, type Chosen, type SettingId } from './settings.js';
 import { ClaudeLink } from './claude-link.js';
-import { liveClaude, ownClaude, type LiveClaude } from './claude-live.js';
-import { contentText, projectDirectory, readTranscript, transcriptPath, transcriptStamp, transcriptTitle } from './claude-transcript.js';
+import { claudeProcesses, liveClaude, ownClaude, type LiveClaude } from './claude-live.js';
+import { claudeDirectory, contentText, projectDirectory, readTranscript, transcriptPath, transcriptStamp, transcriptTitle, transcriptProject } from './claude-transcript.js';
 import { answersTo, approval, listed, question, recent, toolStep, type Asked, type Entry } from './conversation.js';
 
 export async function claudeExecutable() {
@@ -34,16 +34,54 @@ function entriesFrom(type: string, content: any): Entry[] {
   });
 }
 const titles = new Map<string, { stamp: string; title: string }>();
+async function savedClaude(cwd: string, id: string, open?: LiveClaude) {
+  const path = transcriptPath(cwd, id), found = await transcriptStamp(path);
+  if (!found && !open) return;
+  let known = titles.get(path);
+  if (found && known?.stamp !== found.stamp) titles.set(path, known = { stamp: found.stamp, title: await transcriptTitle(path) });
+  return { id, name: known?.title || 'Claude Code conversation', cwd, updated: found?.updated,
+    ...(open ? { status: open.status, openIn: open.openIn } : {}) };
+}
 export async function listClaudeSessions(cwd = process.cwd()) {
   const files = (await readdir(projectDirectory(cwd)).catch(() => [])).filter(name => /^[a-f0-9-]+\.jsonl$/.test(name));
   const live = await liveClaude(cwd), sessions = [];
   for (const file of files) {
-    const id = file.slice(0, -6), path = transcriptPath(cwd, id), found = await transcriptStamp(path);
-    if (!found) continue;
-    let known = titles.get(path);
-    if (known?.stamp !== found.stamp) titles.set(path, known = { stamp: found.stamp, title: await transcriptTitle(path) });
-    const open = live.get(id);
-    sessions.push({ id, name: known.title || 'Claude Code conversation', cwd, updated: found.updated, ...(open ? { status: open.status, openIn: open.openIn } : {}) });
+    const id = file.slice(0, -6);
+    const recorded = await transcriptProject(transcriptPath(cwd, id));
+    if (recorded && recorded !== cwd) continue;
+    const session = await savedClaude(cwd, id, live.get(id));
+    if (session) sessions.push(session);
+  }
+  return sessions.sort(latestFirst);
+}
+
+// Discover real paths from Claude's own records. Never guess the project from the
+// encoded folder name, or a similarly named project could receive the wrong chat.
+export async function listAllClaudeSessions() {
+  const projects = join(claudeDirectory(), 'projects');
+  const live = await claudeProcesses(), sessions = [];
+  const seen = new Set<string>(), ambiguous = new Set<string>();
+  for (const directory of await readdir(projects, { withFileTypes: true }).catch(() => [])) {
+    if (!directory.isDirectory()) continue;
+    const root = join(projects, directory.name);
+    for (const file of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+      if (!file.isFile() || !/^[a-f0-9-]+\.jsonl$/.test(file.name)) continue;
+      const id = file.name.slice(0, -6), path = join(root, file.name);
+      const cwd = await transcriptProject(path);
+      if (!cwd || projectDirectory(cwd) !== root) { ambiguous.add(path); continue; }
+      const key = JSON.stringify([cwd, id]);
+      const session = await savedClaude(cwd, id, live.get(key));
+      if (session) { sessions.push(session); seen.add(key); }
+    }
+  }
+  // A running Claude can register before its first transcript is written.
+  for (const [key, open] of live) {
+    if (seen.has(key) || !/^[a-f0-9-]+$/.test(open.sessionId)) continue;
+    const path = transcriptPath(open.cwd, open.sessionId);
+    const recorded = await transcriptProject(path);
+    if (ambiguous.has(path) || (recorded && recorded !== open.cwd)) continue;
+    const session = await savedClaude(open.cwd, open.sessionId, open);
+    if (session) sessions.push(session);
   }
   return sessions.sort(latestFirst);
 }

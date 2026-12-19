@@ -51,7 +51,7 @@ export async function stayOnline(options: Partial<ShareTiming> = {}) {
   await shareSources({ sources: () => [], async close() {} }, options);
 }
 
-export async function shareSources(collection: SourceCollection, options: Partial<ShareTiming> = {}, dictation: Dictation = localDictation()) {
+export async function shareSources(collection: SourceCollection, options: Partial<ShareTiming> = {}, dictation: Dictation = localDictation(), signal?: AbortSignal) {
   const timing = { ...defaultTiming, ...options };
   const config = await loadConfig();
   const url = serverUrl(config.server).replace(/^http/, 'ws') + '/v1/connect';
@@ -72,8 +72,13 @@ export async function shareSources(collection: SourceCollection, options: Partia
     answers.set(requestId, { at: performance.now(), message }); tell(message);
   };
   const missed = new Map<string, { at: number; lost: number }>();
-  process.once('SIGINT', shutdown);
-  process.once('SIGTERM', shutdown);
+  if (signal) {
+    if (signal.aborted) shutdown();
+    else signal.addEventListener('abort', shutdown, { once: true });
+  } else {
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  }
   for (const source of collection.sources()) {
     if (source.info.keepUnlocked) console.log(unlockedNotice);
     console.log(`Sharing ${source.info.name} (${source.info.interactive ? 'remote input enabled' : 'view only'}). Ctrl+C stops sharing.`);
@@ -263,8 +268,11 @@ export async function shareSources(collection: SourceCollection, options: Partia
     dictation.close();
     try { await collection.close(); }
     finally {
-      process.removeListener('SIGINT', shutdown);
-      process.removeListener('SIGTERM', shutdown);
+      if (signal) signal.removeEventListener('abort', shutdown);
+      else {
+        process.removeListener('SIGINT', shutdown);
+        process.removeListener('SIGTERM', shutdown);
+      }
     }
   }
 }

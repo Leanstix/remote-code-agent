@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { configPath, loadConfig } from './config.js';
 import { setupClaudeIde, setupCodexIde } from './assistants/setup-ide.js';
 import { shareAIWorkspace } from './assistants/workspace.js';
+import { shareAllAIWorkspaces } from './assistants/workspaces.js';
 import { listCodexSessions, shareCodex } from './assistants/codex.js';
 import { listClaudeSessions, shareClaude } from './assistants/claude.js';
 import { pair } from './pair.js';
@@ -21,9 +22,11 @@ try {
     pane: { type: 'string' }, interactive: { type: 'boolean', default: false },
     window: { type: 'string' }, 'keep-unlocked': { type: 'boolean', default: false }, json: { type: 'boolean', default: false },
     'ai-panel': { type: 'boolean' },
-    'ai-workspace': { type: 'boolean' },
+    'ai-workspace': { type: 'boolean' }, 'all-ai-workspaces': { type: 'boolean' }, workspace: { type: 'string', multiple: true },
     executable: { type: 'string' }, provider: { type: 'string' }, thread: { type: 'string' }, cwd: { type: 'string' },
   } });
+  if (values['all-ai-workspaces'] && (values['ai-workspace'] || values.pane || values.window || values.provider || values.thread || values.cwd)) throw new Error('Choose all AI workspaces or one specific source; use --workspace to include an empty project.');
+  if (values.workspace && !values['all-ai-workspaces']) throw new Error('--workspace is for --all-ai-workspaces.');
   if (values.pane && values.window) throw new Error('Choose one application window or one terminal pane');
   if (values['keep-unlocked'] && !values.window) throw new Error('--keep-unlocked is for shared windows. Terminals work while the computer is locked.');
   if (positionals[0] === 'pair' && values.server) await pair(values.server, values.name);
@@ -36,6 +39,7 @@ try {
     if (values.json) console.log(JSON.stringify({ executable }));
     else console.log(`To reply to Claude Code conversations that are open in VS Code, set claudeCode.claudeProcessWrapper in VS Code to\n${executable}\nand reload the VS Code window once.`);
   }
+  else if (positionals[0] === 'share' && values['all-ai-workspaces']) await shareAllAIWorkspaces((values.workspace ?? []).map(path => resolve(path)));
   else if (positionals[0] === 'share' && values['ai-workspace']) await shareAIWorkspace(resolve(values.cwd ?? process.cwd()));
   else if (positionals[0] === 'setup') {
     console.log(`Installed the GNOME add-on ${extensionId} in ${await setupGnome()}`);
@@ -77,6 +81,7 @@ try {
     console.log('remote-code setup   (GNOME on Wayland: lets shared windows come to the front)');
     console.log('remote-code sessions --provider codex [--json]');
     console.log('remote-code claude-bridge   (lets you reply to Claude Code conversations that are open in VS Code)');
+    console.log('remote-code share --all-ai-workspaces [--workspace /path/to/project]');
     console.log('remote-code share --ai-workspace [--cwd /path/to/project]');
     console.log('remote-code share --provider codex --thread <session-id|new>');
     console.log('remote-code share --provider claude --thread <session-id|new>');
