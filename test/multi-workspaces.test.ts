@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { aiWorkspaces } from '../src/assistants/workspaces.js';
 import type { Provider, Session } from '../src/assistants/workspace.js';
 import type { SharedSource } from '../src/source.js';
 
 const send = (source: SharedSource, text: string) => source.input({ type: 'input', text, enter: true });
 test('a single share discovers projects, isolates conversations and continues discovering while it runs', async () => {
-  const projects = ['/work/Kenkeputa', '/work/Xeta', '/personal/Zuimi', '/other/Zuimi'];
+  const projects = ['work/Kenkeputa', 'work/Xeta', 'personal/Zuimi', 'other/Zuimi'].map(path => resolve(path));
   const opened: { cwd: string; id: string; input: string[]; closed: boolean }[] = [];
   let located: (Session & { cwd: string })[] = projects.slice(0, 3).map((cwd, i) => ({ cwd, provider: 'codex', id: 'codex-' + i, name: 'Codex task ' + i }));
   located.push({ cwd: projects[1], provider: 'claude', id: 'claude-xeta', name: 'Claude task' });
@@ -53,7 +54,7 @@ test('discovery has no dependency on the foreground VS Code window and shards pr
   const share = aiWorkspaces([], {
     async discover(provider) {
       if (provider === 'codex') { await new Promise<void>(resolve => { finish = resolve; }); throw new Error('offline'); }
-      return Array.from({ length: 17 }, (_, i) => ({ cwd: '/project/' + i, name: 'Task', id: 'claude-' + i, provider }));
+      return Array.from({ length: 17 }, (_, i) => ({ cwd: resolve('project', String(i)), name: 'Task', id: 'claude-' + i, provider }));
     },
     async open() { throw new Error('Unused'); },
   }, () => {}, () => {});
