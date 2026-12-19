@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join, normalize } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { claudeBridgeSocket } from './claude-link.js';
 import { claudeDirectory } from './claude-transcript.js';
@@ -29,20 +29,25 @@ async function readRecord(path: string) {
 
 // Every running Claude Code records which conversation it has open and whether it is busy.
 // Versions that do not are simply not seen here.
-export async function liveClaude(cwd: string) {
-  const directory = join(claudeDirectory(), 'sessions'), live = new Map<string, LiveClaude>();
+export async function claudeProcesses(cwd?: string) {
+  const directory = join(claudeDirectory(), 'sessions'), live = new Map<string, LiveClaude & { cwd: string }>();
   for (const name of await readdir(directory).catch(() => [])) {
     const pid = Number(/^(\d+)\.json$/.exec(name)?.[1]);
     // Closed ones leave their records behind, often hundreds, so those are passed over without reading them.
     if (!pid || own.has(pid) || !exists(pid)) continue;
     try {
       const record = await readRecord(join(directory, name));
-      if (record.cwd !== cwd || typeof record.sessionId !== 'string' || !await same(pid, record.procStart)) continue;
+      if (typeof record.cwd !== 'string' || !isAbsolute(record.cwd) || (cwd && normalize(record.cwd) !== normalize(cwd)) || typeof record.sessionId !== 'string' || !await same(pid, record.procStart)) continue;
+      const project = normalize(record.cwd), key = JSON.stringify([project, record.sessionId]);
       const status = record.status === 'busy' ? 'working' : 'ready';
-      if (live.get(record.sessionId)?.status === 'working') continue;
+      if (live.get(key)?.status === 'working') continue;
       const socket = await claudeBridgeSocket(pid);
-      live.set(record.sessionId, { sessionId: record.sessionId, status, openIn: record.entrypoint === 'claude-vscode' ? 'VS Code' : record.entrypoint === 'cli' ? 'a terminal' : 'another app', ...(socket ? { socket } : {}) });
+      live.set(key, { cwd: project, sessionId: record.sessionId, status, openIn: record.entrypoint === 'claude-vscode' ? 'VS Code' : record.entrypoint === 'cli' ? 'a terminal' : 'another app', ...(socket ? { socket } : {}) });
     } catch {}
   }
   return live;
+}
+
+export async function liveClaude(cwd: string) {
+  return new Map([...await claudeProcesses(cwd)].map(([, { cwd: _, ...session }]) => [session.sessionId, session]));
 }

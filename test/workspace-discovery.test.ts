@@ -20,3 +20,27 @@ test('Codex discovers all project conversations across pages and filters foreign
   assert.ok(calls.some(params => params.cursor === 'more' && params.cwd === '/Zuimi'));
   assert.equal(closed, 2);
 });
+
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { listAllClaudeSessions, listClaudeSessions } from '../src/assistants/claude.js';
+import { projectDirectory } from '../src/assistants/claude-transcript.js';
+
+test('Claude uses exact recorded projects, including colliding encoded directory names', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'remote-code-projects-')), previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = root;
+  t.after(async () => { if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previous; await rm(root, { recursive: true, force: true }); });
+  const paths = ['/work/a-b', '/work/a/b', '/work/zuimi'];
+  for (const [index, cwd] of paths.entries()) {
+    const directory = projectDirectory(cwd);
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, `abc-${index}.jsonl`), JSON.stringify({ type: 'user', cwd, message: { content: cwd } }) + '\n');
+  }
+  await writeFile(join(projectDirectory(paths[0]), 'bad.jsonl'), JSON.stringify({ type: 'user', message: { content: 'unknown project' } }));
+  await writeFile(join(projectDirectory(paths[0]), 'def.jsonl'), JSON.stringify({ type: 'user', cwd: '/other', message: { content: 'wrong directory' } }));
+  const found = await listAllClaudeSessions();
+  assert.deepEqual(found.map(session => session.cwd).sort(), paths.sort());
+  assert.equal(found.find(session => session.id === 'abc-1')?.cwd, '/work/a/b');
+  assert.ok(!(await listClaudeSessions('/work/a-b')).some(session => session.id === 'abc-1'));
+});
