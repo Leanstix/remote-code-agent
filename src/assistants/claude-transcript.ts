@@ -1,6 +1,6 @@
 import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join, normalize } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 
 export const claudeDirectory = () => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
 export const projectDirectory = (cwd: string) => join(claudeDirectory(), 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -77,7 +77,7 @@ export async function transcriptProject(path: string): Promise<string | undefine
   for (const line of (await readTranscript(path, part, 'start')).split('\n')) {
     try {
       const entry = JSON.parse(line);
-      if (!entry.isSidechain && ['user', 'assistant'].includes(entry.type) && typeof entry.cwd === 'string' && isAbsolute(entry.cwd)) return normalize(entry.cwd);
+      if (!entry.isSidechain && ['user', 'assistant'].includes(entry.type) && typeof entry.cwd === 'string' && isAbsolute(entry.cwd)) return resolve(entry.cwd);
     } catch {}
   }
 }

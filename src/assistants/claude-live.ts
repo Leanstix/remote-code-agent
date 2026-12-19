@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { isAbsolute, join, normalize } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { claudeBridgeSocket } from './claude-link.js';
 import { claudeDirectory } from './claude-transcript.js';
@@ -37,8 +37,8 @@ export async function claudeProcesses(cwd?: string) {
     if (!pid || own.has(pid) || !exists(pid)) continue;
     try {
       const record = await readRecord(join(directory, name));
-      if (typeof record.cwd !== 'string' || !isAbsolute(record.cwd) || (cwd && normalize(record.cwd) !== normalize(cwd)) || typeof record.sessionId !== 'string' || !await same(pid, record.procStart)) continue;
-      const project = normalize(record.cwd), key = JSON.stringify([project, record.sessionId]);
+      if (typeof record.cwd !== 'string' || !isAbsolute(record.cwd) || (cwd && resolve(record.cwd) !== resolve(cwd)) || typeof record.sessionId !== 'string' || !await same(pid, record.procStart)) continue;
+      const project = resolve(record.cwd), key = JSON.stringify([project, record.sessionId]);
       const status = record.status === 'busy' ? 'working' : 'ready';
       if (live.get(key)?.status === 'working') continue;
       const socket = await claudeBridgeSocket(pid);

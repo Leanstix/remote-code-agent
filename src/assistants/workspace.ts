@@ -8,10 +8,10 @@ import { connectCodexSession } from './ide-servers.js';
 import { shareSources } from '../share.js';
 import { sourceName, type SharedSource, type SourceCollection } from '../source.js';
 
-type Provider = 'codex' | 'claude';
-const everyProvider = ['codex', 'claude'] as const;
-type Session = { provider: Provider } & SavedSession;
-const defaults = {
+export type Provider = 'codex' | 'claude';
+export const everyProvider = ['codex', 'claude'] as const;
+export type Session = { provider: Provider } & SavedSession;
+export const workspaceProviders = {
   async list(provider: Provider, cwd: string): Promise<Session[]> {
     const sessions: SavedSession[] = provider === 'codex' ? await listCodexSessions(cwd) : await listClaudeSessions(cwd);
     return sessions.slice(0, 100).map(({ id, name, updated, status, openIn }) => ({ provider, id, name: (name || 'Conversation').slice(0, 160), updated, status, openIn }));
@@ -25,7 +25,7 @@ const defaults = {
 
 // One explicit project share. Clients choose conversations without gaining access
 // to arbitrary directories, executables, or another project's conversations.
-export function aiWorkspace(cwd: string, providers = defaults): SourceCollection {
+export function aiWorkspace(cwd: string, providers = workspaceProviders, options: { acquire?: () => () => void; refresh?: () => Promise<unknown> } = {}): SourceCollection {
   const id = randomUUID();
   const children = new Map<string, SharedSource>();
   const lists = new Map<Provider, Session[]>(), errors = new Map<Provider, string>();
@@ -49,13 +49,13 @@ export function aiWorkspace(cwd: string, providers = defaults): SourceCollection
       // Codex can take many seconds to list its conversations. Everything else that is shared goes on meanwhile.
       if (!lists.size && !errors.size) await Promise.race([found, setTimeout(1000, undefined, { ref: false })]);
       // When each was used only decides the order. Sending it would repeat the whole list at every word an assistant writes.
-      const catalog = sessions().map(({ updated, ...session }) => session);
+      const catalog = sessions().slice(0, 244).map(({ updated, ...session }) => session);
       for (const child of children.values()) {
         if (child.info.provider && child.info.sessionId && !catalog.some(session => session.provider === child.info.provider && session.id === child.info.sessionId)) {
           catalog.push({ provider: child.info.provider, id: child.info.sessionId, name: child.info.name });
         }
       }
-      const text = ['AI workspace · ' + basename(cwd), 'Start a new Claude Code or Codex session, or continue a conversation below.', ...errors.values()].join('\n\n');
+      const text = [manager.info.name, 'Start a new Claude Code or Codex session, or continue a conversation below.', ...errors.values()].join('\n\n');
       const snapshot = JSON.stringify({ text, sessions: catalog });
       if (snapshot === previous) return;
       previous = snapshot;
@@ -64,7 +64,7 @@ export function aiWorkspace(cwd: string, providers = defaults): SourceCollection
     async input(message) {
       if (message.type !== 'input' || !message.enter) throw new Error('Choose New Claude Code, New Codex, or a conversation.');
       if (closing) throw new Error('This workspace is closing.');
-      if (message.text === '/refresh') { updated = 0; await refresh(); return; }
+      if (message.text === '/refresh') { await options.refresh?.(); updated = 0; await refresh(); return; }
       const close = /^\/close ([a-zA-Z0-9_-]{1,100})$/.exec(message.text ?? '');
       if (close) {
         const source = children.get(close[1]);
@@ -83,8 +83,10 @@ export function aiWorkspace(cwd: string, providers = defaults): SourceCollection
         if (!known()) throw new Error('That conversation is not in this shared project. Refresh the list.');
       }
       if (children.size >= 12) throw new Error('This workspace already has 12 open shares. Stop sharing an unused conversation first.');
-      const source = await providers.open(provider, selected, cwd);
+      const release = options.acquire?.();
+      let source: SharedSource | undefined;
       try {
+        source = await providers.open(provider, selected, cwd);
         source.info.workspaceId = id;
         const first = await source.capture();
         const capture = source.capture.bind(source);
@@ -96,7 +98,7 @@ export function aiWorkspace(cwd: string, providers = defaults): SourceCollection
         if (closing) throw new Error('This workspace is closing.');
         children.set(source.info.id, source);
         return { openedSourceId: source.info.id };
-      } catch (error) { await source.close(); throw error; }
+      } catch (error) { await source?.close(); throw error; } finally { release?.(); }
     },
     async close() {},
   };

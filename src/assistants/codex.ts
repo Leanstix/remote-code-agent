@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isAbsolute, normalize } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import { connectCodex, connectCodexSession } from './ide-servers.js';
 import type { CodexConnection } from './rpc.js';
 import { latestFirst, type SavedSession } from './sessions.js';
@@ -19,10 +19,10 @@ export async function listCodexSessions(cwd?: string, connect = connectCodex) {
       const result = await rpc.call('thread/list', { limit: 100, sourceKinds: ['vscode', 'cli', 'appServer'], ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) });
       for (const thread of result.data) {
         // Never trust a provider's directory filter to be an authorization boundary.
-        if (typeof thread.cwd !== 'string' || !isAbsolute(thread.cwd) || (cwd && normalize(thread.cwd) !== normalize(cwd))) continue;
+        if (typeof thread.cwd !== 'string' || !isAbsolute(thread.cwd) || (cwd && resolve(thread.cwd) !== resolve(cwd))) continue;
         if (typeof thread.id !== 'string' || ids.has(thread.id)) continue;
         ids.add(thread.id);
-        sessions.push({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: normalize(thread.cwd),
+        sessions.push({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: resolve(thread.cwd),
           ...(typeof thread.updatedAt === 'number' ? { updated: thread.updatedAt * 1000 } : {}), ...(thread.status?.type === 'active' ? { status: 'working' } : {}) });
       }
       cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined;
