@@ -6,6 +6,8 @@ import { transcriptPath, transcriptProject } from './claude-transcript.js';
 import { connectCodexSession } from './ide-servers.js';
 import { aiWorkspace, everyProvider, type Provider, type Session, workspaceProviders } from './workspace.js';
 import { sourceName, type SourceCollection } from '../source.js';
+import { shareSources } from '../share.js';
+import { setMaxListeners } from 'node:events';
 
 type LocatedSession = Session & { cwd: string };
 const defaults = {
@@ -130,4 +132,33 @@ export function aiWorkspaces(seeds: string[], providers = defaults, onLane: (col
     async refresh(force = false) { await Promise.all(everyProvider.map(provider => discover(provider, force))); },
     async close() { closed = true; await Promise.allSettled(lanes.map(lane => lane.collection.close())); },
   };
+}
+
+// One local command supervises every lane. A rejected pairing or Ctrl+C closes
+// all connections and attached conversations, not merely the foreground project.
+export async function shareAllAIWorkspaces(seeds: string[], share = (collection: SourceCollection, signal: AbortSignal) => shareSources(collection, {}, undefined, signal)) {
+  const stop = new AbortController(), tasks: Promise<void>[] = [];
+  setMaxListeners(maxLanes + 1, stop.signal);
+  const shutdown = () => stop.abort();
+  let failure: unknown;
+  process.once('SIGINT', shutdown); process.once('SIGTERM', shutdown);
+  const scope = aiWorkspaces(seeds, defaults, collection => {
+    if (stop.signal.aborted) return;
+    const task = Promise.resolve().then(() => share(collection, stop.signal)).catch(error => {
+      failure ??= error; shutdown();
+    });
+    tasks.push(task);
+  });
+  console.log('Sharing discovered Codex and Claude Code workspaces on this computer. Ctrl+C stops all AI workspace sharing.');
+  void scope.refresh();
+  const timer = setInterval(() => void scope.refresh(), 15_000);
+  try {
+    if (!stop.signal.aborted) await new Promise<void>(resolve => stop.signal.addEventListener('abort', () => resolve(), { once: true }));
+  } finally {
+    clearInterval(timer);
+    await Promise.allSettled(tasks);
+    await scope.close();
+    process.removeListener('SIGINT', shutdown); process.removeListener('SIGTERM', shutdown);
+  }
+  if (failure) throw failure;
 }
