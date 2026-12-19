@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isAbsolute, normalize } from 'node:path';
 import { connectCodex, connectCodexSession } from './ide-servers.js';
 import type { CodexConnection } from './rpc.js';
 import { latestFirst, type SavedSession } from './sessions.js';
@@ -8,12 +9,26 @@ import { codexOverrides, codexPermissions, codexSettings, type CodexState } from
 import { remember, remembered, settingCommand, type Chosen } from './settings.js';
 import { answersTo, approval, listed, question, recent, type Asked, type Entry } from './conversation.js';
 
-export async function listCodexSessions(cwd?: string) {
-  const rpc = await connectCodex();
+export async function listCodexSessions(cwd?: string, connect = connectCodex) {
+  const rpc = await connect();
   try {
-    const result = await rpc.call('thread/list', { limit: 100, sourceKinds: ['vscode', 'cli', 'appServer'], ...(cwd ? { cwd } : {}) });
-    const sessions: (SavedSession & { cwd: string })[] = result.data.map((thread: any) => ({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: thread.cwd,
-      ...(typeof thread.updatedAt === 'number' ? { updated: thread.updatedAt * 1000 } : {}), ...(thread.status?.type === 'active' ? { status: 'working' } : {}) }));
+    const sessions: (SavedSession & { cwd: string })[] = [];
+    const cursors = new Set<string>(), ids = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const result = await rpc.call('thread/list', { limit: 100, sourceKinds: ['vscode', 'cli', 'appServer'], ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) });
+      for (const thread of result.data) {
+        // Never trust a provider's directory filter to be an authorization boundary.
+        if (typeof thread.cwd !== 'string' || !isAbsolute(thread.cwd) || (cwd && normalize(thread.cwd) !== normalize(cwd))) continue;
+        if (typeof thread.id !== 'string' || ids.has(thread.id)) continue;
+        ids.add(thread.id);
+        sessions.push({ id: thread.id, name: thread.name || thread.preview?.slice(0, 100) || 'Codex conversation', cwd: normalize(thread.cwd),
+          ...(typeof thread.updatedAt === 'number' ? { updated: thread.updatedAt * 1000 } : {}), ...(thread.status?.type === 'active' ? { status: 'working' } : {}) });
+      }
+      cursor = typeof result.nextCursor === 'string' && result.nextCursor ? result.nextCursor : undefined;
+      if (cursor && cursors.has(cursor)) throw new Error('Codex returned a repeated conversation cursor.');
+      if (cursor) cursors.add(cursor);
+    } while (cursor);
     return sessions.sort(latestFirst);
   } finally { rpc.close(); }
 }
